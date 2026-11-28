@@ -34,7 +34,7 @@ The old runtime source SHA-256 is `1fb00e93da2d43365db007362d8ebce9b4fd54c8a020e
 The fixture SHA-256 is `336580d14c0bcb703fad5af29e302f0d53b78596b60176c920fc7d62b4f0d3bf`.
 The base commit is `460b8bd8245dd44d7a8e596645890c4887d00a2c`.
 Final candidate SHA-256:
-`2cf0eced3c13c0ed3f90901f478cf117e9efba996e2cab08df153ca2f4a42e6a`.
+`590bb83c4958d2ec6db627f3ea91d1e0d09a5d0322cd81de43333919f915256b`.
 The fixture, 78-pair screen and 208-document screen were rerun against this candidate.
 
 ## Boundaries

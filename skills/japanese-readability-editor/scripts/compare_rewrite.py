@@ -339,7 +339,7 @@ def collect_line_items(number: int, line: str, doc: Document, markdown: bool, an
             has_url = re.search(url_pattern, body, measure.URL_RE.flags)
             if not (has_url or re.search(r"(?:午前|午後)\d+時(?!間)|\d+時間", clock_context) or (
                 preceding.endswith(("-", "−", "▲", "△")) and
-                NUMBER_RE.match(preceding + normalized_body, len(preceding) - 1)
+                NUMBER_RE.match(preceding + re.sub(r"[*_~]", "", normalized_body), len(preceding) - 1)
             ) or (
                 number_line[max(0, match.start() - 1):match.start()] not in ("-", "−") and
                 (following.startswith(("-", "−")) or
