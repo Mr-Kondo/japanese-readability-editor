@@ -337,8 +337,16 @@ class SignedClockNumberTest(unittest.TestCase):
                               ("GPT-4", "_GPT_-4"), ("GPT-4", "__GPT__-4"),
                               ("GPT-4", "~~GPT~~-4"), ("GPT-4", r"GPT\-4"),
                               ("03-1234-5678", r"03\-1234\-5678"),
-                              ("-120円", r"\-120円"), ("3-5", r"3\-5")):
-            self.assertEqual(run(before, after)["numbers"], {"missing": [], "added": []})
+                              ("-120円", r"\-120円"), ("3-5", r"3\-5"),
+                              ("**-120円**", r"**\-120円**")):
+            with self.subTest(before=before, after=after):
+                self.assertEqual(run(before, after)["numbers"], {"missing": [], "added": []})
+        for marker in ("", "*", "**", "_", "__", "~~"):
+            escaped = marker + r"\-120円" + marker
+            self.assertEqual(run(escaped, "-120円")["numbers"], {"missing": [], "added": []})
+            changed = run(escaped, marker + "120円" + marker)["numbers"]
+            self.assertEqual(texts(changed["missing"]), ["-120円"])
+            self.assertEqual(texts(changed["added"]), ["120円"])
         for marker in ("*", "**", "_", "__", "~~"):
             label = marker + "差額：" + marker
             self.assertEqual(run("差額：-120円", "差額：-" + marker + "120円" + marker)["numbers"],

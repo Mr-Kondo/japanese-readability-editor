@@ -329,7 +329,7 @@ def collect_line_items(number: int, line: str, doc: Document, markdown: bool, an
             if any(start <= match.start() < end for start, end in url_spans):
                 return match.group(0)
             body = match.group("body")
-            normalized_body = normalize(body)
+            normalized_body = normalize(re.sub(r"\\([\\-])", r"\1", body))
             preceding = normalize(number_line[max(0, match.start() - 2):match.start()])
             following = normalize(number_line[match.end():match.end() + 4])
             has_url = re.search(url_pattern, body, measure.URL_RE.flags)

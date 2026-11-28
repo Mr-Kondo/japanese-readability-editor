@@ -34,7 +34,7 @@ The old runtime source SHA-256 is `1fb00e93da2d43365db007362d8ebce9b4fd54c8a020e
 The fixture SHA-256 is `336580d14c0bcb703fad5af29e302f0d53b78596b60176c920fc7d62b4f0d3bf`.
 The base commit is `460b8bd8245dd44d7a8e596645890c4887d00a2c`.
 Final candidate SHA-256:
-`1bef80edde10db5ba8d739a7f255375b6ce92963045de087bb8ad7b72ec1f260`.
+`62d52316d57b821f13928e67fb9bab8ea4b2eb5763a61597f7d9059030b96efe`.
 The fixture, 78-pair screen and 208-document screen were rerun against this candidate.
 
 ## Boundaries
@@ -156,6 +156,10 @@ Supplementary failing tests preserved `3名-5名`, `第3章-2節` and `3人 -5�
 Supplementary tests pin these limits and padding differences for durations and counts.
 These limits are outside the 20 frozen equivalent cases.
 Zero alarms in that group is a bounded result.
+Markdown numeric comparison decodes only escaped hyphens and paired backslashes.
+Other escapes remain literal and can still cause formatting-only alarms.
+Neither form occurs in the raw 78-pair or 208-document screens: both counts are zero.
+Escape behavior is therefore supported by synthetic regression tests only.
 This remains a lexical comparison aid; it does not prove that the complete text preserves meaning.
 Bare clock hours are unqualified morning values for equality: `3時` equals `午前3時`.
 Adding `午前` to a bare hour therefore produces no alarm, even if it changes the intended meaning.
