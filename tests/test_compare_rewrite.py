@@ -335,7 +335,9 @@ class SignedClockNumberTest(unittest.TestCase):
         for before, after in (("GPT-4", "**GPT**-4"), ("差額-120円", "**差額**-120円"),
                               ("GPT-4", "GPT**-4**"), ("差額-120円", "差額**-120円**"),
                               ("GPT-4", "_GPT_-4"), ("GPT-4", "__GPT__-4"),
-                              ("GPT-4", "~~GPT~~-4")):
+                              ("GPT-4", "~~GPT~~-4"), ("GPT-4", r"GPT\-4"),
+                              ("03-1234-5678", r"03\-1234\-5678"),
+                              ("-120円", r"\-120円"), ("3-5", r"3\-5")):
             self.assertEqual(run(before, after)["numbers"], {"missing": [], "added": []})
         for marker in ("*", "**", "_", "__", "~~"):
             label = marker + "差額：" + marker
@@ -354,7 +356,7 @@ class SignedClockNumberTest(unittest.TestCase):
                 self.assertEqual(texts(result["numbers"]["missing"]), ["-120円"])
                 self.assertEqual(texts(result["numbers"]["added"]), ["120円"])
         for sign in ("▲", "△"):
-            for marker in ("*", "**", "~~"):
+            for marker in ("*", "**", "_", "__", "~~"):
                 for before in (sign + marker + "120円" + marker, marker + sign + "120円" + marker):
                     with self.subTest(before=before):
                         self.assertEqual(run(before, "-120円")["numbers"], {"missing": [], "added": []})
@@ -494,6 +496,12 @@ class SignedClockNumberTest(unittest.TestCase):
                 self.assertEqual(texts(result["added"]), [expected.replace("120", "150")])
                 sign_change = run(line, line.replace("-120", "120"))["numbers"]
                 self.assertEqual(bool(sign_change["missing"] or sign_change["added"]), count == 252)
+                clock = "注記 " + "~" * count + " 午後**3時**"
+                self.assertEqual(numbers(clock), ["午後3時" if count == 252 else "3時"])
+                changed = run(clock, clock.replace("午後", "午前"))["numbers"]
+                self.assertEqual(bool(changed["missing"] or changed["added"]), count == 252)
+                formatting = run(clock, clock.replace("**", ""))["numbers"]
+                self.assertEqual(bool(formatting["missing"] or formatting["added"]), count == 253)
 
     def test_invalid_qualified_hours_are_not_equal_to_valid_times(self):
         for before, after in (("午前13時", "午後1時"), ("午後15時", "午後3時"), ("午後15時", "15時")):

@@ -360,6 +360,7 @@ def collect_line_items(number: int, line: str, doc: Document, markdown: bool, an
         for pattern in (measure.QUOTE_RE, HEADING_MARK_RE, measure.LIST_ITEM_RE):
             line = pattern.sub("", line)
             number_line = pattern.sub("", number_line)
+        number_line = re.sub(r"\\([\\-])", r"\1", number_line)
     line = normalize(line)
     number_line = normalize(number_line)
     previous_end = -1

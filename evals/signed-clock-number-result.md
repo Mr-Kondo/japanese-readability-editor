@@ -34,7 +34,7 @@ The old runtime source SHA-256 is `1fb00e93da2d43365db007362d8ebce9b4fd54c8a020e
 The fixture SHA-256 is `336580d14c0bcb703fad5af29e302f0d53b78596b60176c920fc7d62b4f0d3bf`.
 The base commit is `460b8bd8245dd44d7a8e596645890c4887d00a2c`.
 Final candidate SHA-256:
-`96f0c5faeaf448b2e411d105ed006e1895ee0f80f03df8e9ebb6d55479e91264`.
+`1bef80edde10db5ba8d739a7f255375b6ce92963045de087bb8ad7b72ec1f260`.
 The fixture, 78-pair screen and 208-document screen were rerun against this candidate.
 
 ## Boundaries
@@ -149,7 +149,9 @@ Other symbols can still be read as negative values.
 After code/link preprocessing, count `*`, `_`, `~` and backslash characters per line.
 Over 256 skips emphasis unwrapping. Numeric and URL comparison still run.
 Formatted negative values can lose their sign in that fallback.
+Formatted clocks can lose their qualifier, causing missed changes or formatting-only alarms.
 This bounds the regex work on unmatched-marker families; it is not complete Markdown parsing.
+The stress tests do not establish a latency bound for longer lines with at most 256 markers.
 Supplementary failing tests preserved `3名-5名`, `第3章-2節` and `3人 -5人` without new alarms.
 Supplementary tests pin these limits and padding differences for durations and counts.
 These limits are outside the 20 frozen equivalent cases.
