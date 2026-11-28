@@ -331,16 +331,16 @@ def collect_line_items(number: int, line: str, doc: Document, markdown: bool, an
             body = match.group("body")
             normalized_body = normalize(body)
             preceding = normalize(number_line[max(0, match.start() - 2):match.start()])
-            following = normalize(number_line[match.end():match.end() + 2])
+            following = normalize(number_line[match.end():match.end() + 4])
             has_url = re.search(url_pattern, body, measure.URL_RE.flags)
-            if not (has_url or (
-                preceding.endswith(("-", "−")) and
+            if not (has_url or re.search(r"(?:午前|午後)\d+時(?!間)", preceding + normalized_body + following) or (
+                preceding.endswith(("-", "−", "▲", "△")) and
                 NUMBER_RE.match(preceding + normalized_body, len(preceding) - 1)
             ) or (
                 number_line[max(0, match.start() - 1):match.start()] not in ("-", "−") and
                 ((following.startswith(("-", "−")) and
                   NUMBER_RE.match(normalized_body + following, len(normalized_body))) or
-                 re.search(r"(?:^|\*{1,3})[-−]\d", normalized_body))
+                 re.search(r"(?:^|\*{1,3})[-−▲△]\d", normalized_body))
             )):
                 return match.group(0)
             # 入れ子で共有する閉じ記号は、空白で切り離さない。

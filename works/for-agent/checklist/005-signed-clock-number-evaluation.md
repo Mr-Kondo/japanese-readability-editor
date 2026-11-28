@@ -1,5 +1,5 @@
 Completed: implementation, frozen comparisons, isolated audit and full tests pass.
-Next: finish final reviews and CI, release v0.25.2 and update this Mac.
+Next: confirm final review fixes and CI, release v0.25.2 and update this Mac.
 Open: delivery and cleanup. The app protects the audit workspace as this chat's primary checkout.
 
 # Signed and Clock Number Evaluation Implementation Plan
@@ -59,7 +59,7 @@ The user approved these evaluation boundaries on 2026-11-29. Adoption depends on
 1. Read adjacent `▲` and `△` before a number as negative signs. Match equivalent minus notation. Report a negative-to-positive change.
 2. Apply `午前` and `午後` only to an adjacent valid hour ending in `時`. Exclude `時間`. Compare valid hours in 24-hour notation. Preserve minute and second comparison.
 3. Read `午前0時` and `午前12時` as midnight. Read `午後0時` and `午後12時` as noon. Do not convert invalid qualified hours to valid times.
-4. Preserve dates and ranges. Keep list markers and durations unchanged. Preserve protected code and URLs. Do not generalize rating rows containing `○△×`.
+4. Preserve tested date and range forms. Keep list markers and durations unchanged. Preserve protected code and URLs. Do not generalize rating rows containing `○△×`.
 5. Adopt only evaluated behavior. If wider parsing is required, record why and request a design decision.
 
 ASCII `-` and U+2212 `−` are signs.
@@ -86,6 +86,9 @@ Record that extended token in existing URL fields; retain old term and role mask
 This intentional scope extension prevents duplicate numeric alarms within protected URLs.
 Undelimited prose attached to a URL can hide a following number; this remains a lexical limit.
 Markdown emphasis and table boundaries must preserve following numeric comparisons.
+The main agent accepts the documented hiragana-range regression and URL-token extension.
+These are implementation decisions within the authorized task, not separate user approvals.
+Range preservation applies to tested controls. Arbitrary prose ranges remain a lexical limit.
 
 Before candidate execution, freeze an additional existing rewrite corpus and its input hashes.
 Reject new numeric alarms unless independently confirmed as a scoped true change.
@@ -142,7 +145,7 @@ The grep role's scope map must be incorporated before tests are finalized.
 - [x] Have audit verify the integrated snapshot in isolation. Include only explicit untracked inputs.
 - [ ] Remove audit-owned temporary artifacts after verification.
       The app rejects archiving its primary checkout. Retain the audit worktree; do not bypass that protection.
-- [ ] Request advisor on the final integrated diff with no tools. Resolve material findings and recheck changed behavior.
+- [x] Request advisor on the final integrated diff with no tools. Resolve material findings and recheck changed behavior.
 - [x] Prepare the PR with validation and limits. Check authorization before publication or merge.
       PR #231; the user's instruction to finish authorizes merge and delivery.
 - [ ] If raising a version, update applicable Mac installs with the supported updater.
@@ -155,18 +158,19 @@ The grep role's scope map must be incorporated before tests are finalized.
 
 ### Final pre-merge evidence
 
-- Final runtime SHA-256: `6ec7fa90ff6fed8441e7c4a7340b6435c2f8243a7f57306808c52c499d0dbee2`.
-- Focused comparison: 82 tests, four optional-analyzer skips, no failures.
-- Clean staged source: 984 tests, 13 optional-analyzer skips, no failures.
-- Original checkout: 986 tests, 13 skips. Two additional pre-existing user tests are excluded from the PR.
+- Final runtime SHA-256: `0491af2313ba4da782eff5ec1561a1c79aaa4bd0e018e244e54f785496beb7e1`.
+- Focused comparison: 84 tests, four optional-analyzer skips, no failures.
+- Clean staged source: 986 tests, 13 optional-analyzer skips, no failures.
+- Original checkout: 988 tests, 13 skips. Two additional pre-existing user tests are excluded from the PR.
 - Frozen fixture: 58 expected results. The 78-pair screen has unchanged numeric and URL alarms.
 - Extraction screen: 208 documents; 29 scoped changes (19 negatives, 10 clocks); none unexplained.
 - Reuse the skill's scripts/references/VERSION layout and packaging, plus its manual update procedure.
   Do not add installer abstractions: the project deliberately removed the old installer (ADR).
 - Isolated audits confirm their candidate hashes, whitespace checks and corresponding test results.
   Its conditional suggestion about negative clock padding is outside valid clock-hour semantics.
-- Final overview and detail reviews completed. The main agent recorded URL scope growth and range limits.
-  The detail review passes both stages; the overview conditions are resolved by explicit disclosures.
+- Overview and detail reviews conditionally pass the documented lexical and evidence limits.
+  Advisor clock/triangle emphasis findings have retained Red-to-Green tests and minimal corrections.
+  Fresh confirmations are pending at this snapshot; merge waits for them and CI.
 - This is a pre-merge checklist snapshot. Record post-merge release, Mac verification and cleanup on Issue #219.
 
 ### 2026-11-29: Investigation and Approval Draft

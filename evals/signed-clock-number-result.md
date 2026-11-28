@@ -34,7 +34,7 @@ The old runtime source SHA-256 is `1fb00e93da2d43365db007362d8ebce9b4fd54c8a020e
 The fixture SHA-256 is `336580d14c0bcb703fad5af29e302f0d53b78596b60176c920fc7d62b4f0d3bf`.
 The base commit is `460b8bd8245dd44d7a8e596645890c4887d00a2c`.
 Final candidate SHA-256:
-`6ec7fa90ff6fed8441e7c4a7340b6435c2f8243a7f57306808c52c499d0dbee2`.
+`0491af2313ba4da782eff5ec1561a1c79aaa4bd0e018e244e54f785496beb7e1`.
 The fixture, 78-pair screen and 208-document screen were rerun against this candidate.
 
 ## Boundaries
@@ -60,8 +60,8 @@ The failures include missing sign/period changes and false alarms on equivalent 
 Red logs, frozen source, hashes and review responses are private under `feedback/issue-219/`.
 Planning and Red-test reviews preceded the runtime change.
 Three supplementary methods were added after the 63-test frozen Red run.
-Audit follow-ups added sixteen more methods; the final comparison suite has 82 tests.
-The clean release source passes 984 tests with 13 optional-analyzer skips.
+Audit follow-ups added eighteen more methods; the final comparison suite has 84 tests.
+The clean release source passes 986 tests with 13 optional-analyzer skips.
 The original checkout has two additional pre-existing user tests, excluded from the release.
 Implementation and effect reviews follow validation.
 

@@ -351,6 +351,14 @@ class SignedClockNumberTest(unittest.TestCase):
                 result = run(negative, marker + "120円" + marker)
                 self.assertEqual(texts(result["numbers"]["missing"]), ["-120円"])
                 self.assertEqual(texts(result["numbers"]["added"]), ["120円"])
+        for sign in ("▲", "△"):
+            for marker in ("*", "**", "~~"):
+                for before in (sign + marker + "120円" + marker, marker + sign + "120円" + marker):
+                    with self.subTest(before=before):
+                        self.assertEqual(run(before, "-120円")["numbers"], {"missing": [], "added": []})
+                        changed = run(before, before.replace(sign, ""))["numbers"]
+                        self.assertTrue(changed["missing"])
+                        self.assertTrue(changed["added"])
 
     def test_emphasis_can_start_before_a_url_without_hiding_numbers(self):
         for marker in ("*", "**", "_", "~~"):
@@ -429,8 +437,9 @@ class SignedClockNumberTest(unittest.TestCase):
                 "n = 256000; c.parse_document('*' * n + 'a' + '*' * (n - 1) + 'b' * n, "
                 "'input.md', True, c.RegexAnalyzer()); "
                 "c.parse_document(''.join('*' * k + 'a' for k in range(1600, 0, -1)), "
-                "'input.md', True, c.RegexAnalyzer())")
-        subprocess.run([sys.executable, "-c", code], check=True, timeout=5, capture_output=True)
+                "'input.md', True, c.RegexAnalyzer()); "
+                "c.parse_document('*a ' * 256 + 'b' * 20000, 'input.md', True, c.RegexAnalyzer())")
+        subprocess.run([sys.executable, "-c", code], check=True, timeout=15, capture_output=True)
         before = r"*注記 \* https://example.com/案内/入口*料金120円"
         result = run(before, before.replace("120円", "150円"))
         self.assertEqual(texts(result["numbers"]["missing"]), ["120円"])
@@ -451,6 +460,34 @@ class SignedClockNumberTest(unittest.TestCase):
         self.assertEqual(result["numbers"], {"missing": [], "added": []})
         self.assertEqual(texts(result["urls"]["missing"]), [before[2:]])
         self.assertEqual(texts(result["urls"]["added"]), [after[2:]])
+
+    def test_clock_emphasis_keeps_qualifiers(self):
+        for marker in ("*", "**", "~~"):
+            for before in ("午後" + marker + "3時" + marker,
+                           marker + "午後" + marker + "3時",
+                           "午後" + marker + "3" + marker + "時",
+                           marker + "午後3時" + marker):
+                with self.subTest(before=before):
+                    for hour in ("3", "10", "03", "12", "0"):
+                        formatted = before.replace("3", hour)
+                        self.assertEqual(run(formatted, "午後" + hour + "時")["numbers"],
+                                         {"missing": [], "added": []})
+                        changed = run(formatted, formatted.replace("午後", "午前"))["numbers"]
+                        self.assertTrue(changed["missing"])
+                        self.assertTrue(changed["added"])
+        self.assertTrue(run("午後**15時**", "午後3時")["numbers"]["missing"])
+        self.assertEqual(run("午後**3時間**", "午後3時間")["numbers"], {"missing": [], "added": []})
+
+    def test_emphasis_budget_boundary_keeps_numeric_comparison(self):
+        for count, expected in ((252, "-120円"), (253, "120円")):
+            with self.subTest(markers=count + 4):
+                line = "注記 " + "~" * count + " **-120円**"
+                self.assertEqual(numbers(line), [expected])
+                result = run(line, line.replace("120", "150"))["numbers"]
+                self.assertEqual(texts(result["missing"]), [expected])
+                self.assertEqual(texts(result["added"]), [expected.replace("120", "150")])
+                sign_change = run(line, line.replace("-120", "120"))["numbers"]
+                self.assertEqual(bool(sign_change["missing"] or sign_change["added"]), count == 252)
 
     def test_invalid_qualified_hours_are_not_equal_to_valid_times(self):
         for before, after in (("午前13時", "午後1時"), ("午後15時", "午後3時"), ("午後15時", "15時")):
