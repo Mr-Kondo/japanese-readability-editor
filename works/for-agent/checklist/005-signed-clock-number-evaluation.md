@@ -160,7 +160,7 @@ The grep role's scope map must be incorporated before tests are finalized.
 
 - Final runtime SHA-256: `234d34877238094598482690669e845f901c6300ee7c8699db9d340de6ebd53d`.
 - Focused comparison: 84 tests, four optional-analyzer skips, no failures.
-- Clean staged source: 986 tests, 13 optional-analyzer skips, no failures.
+- Clean staged source: 986 tests, 13 optional-dependency skips, no failures.
 - Original checkout: 988 tests, 13 skips. Two additional pre-existing user tests are excluded from the PR.
 - Frozen fixture: 58 expected results. The 78-pair screen has unchanged numeric and URL alarms.
 - Extraction screen: 208 documents; 29 scoped changes (19 negatives, 10 clocks); none unexplained.

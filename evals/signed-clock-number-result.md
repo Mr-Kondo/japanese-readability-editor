@@ -61,7 +61,7 @@ Red logs, frozen source, hashes and review responses are private under `feedback
 Planning and Red-test reviews preceded the runtime change.
 Three supplementary methods were added after the 63-test frozen Red run.
 Audit follow-ups added eighteen more methods; the final comparison suite has 84 tests.
-The clean release source passes 986 tests with 13 optional-analyzer skips.
+The clean release source passes 986 tests with 13 optional-dependency skips.
 The original checkout has two additional pre-existing user tests, excluded from the release.
 Implementation and effect reviews follow validation.
 
