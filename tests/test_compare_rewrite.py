@@ -504,6 +504,16 @@ class SignedClockNumberTest(unittest.TestCase):
                         self.assertTrue(changed["added"])
         self.assertTrue(run("午後**15時**", "午後3時")["numbers"]["missing"])
         self.assertEqual(run("午後**3時間**", "午後3時間")["numbers"], {"missing": [], "added": []})
+        for marker in ("*", "**", "~~"):
+            for hour in ("3", "10", "03", "12", "0"):
+                for unit in ("時" + marker + "間" + marker, marker + "時間" + marker):
+                    with self.subTest(duration=unit, hour=hour):
+                        before = "午後" + hour + unit
+                        self.assertEqual(run(before, "午後" + hour + "時間")["numbers"],
+                                         {"missing": [], "added": []})
+                        changed = run(before, "15" + unit)["numbers"]
+                        self.assertTrue(changed["missing"])
+                        self.assertTrue(changed["added"])
         for hour in ("10", "03"):
             for qualifier in ("午前", "午後"):
                 self.assertEqual(run("**" + qualifier + "**" + hour + "時間",
