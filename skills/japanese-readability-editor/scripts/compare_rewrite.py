@@ -339,7 +339,7 @@ def collect_line_items(number: int, line: str, doc: Document, markdown: bool, an
                 return match.group(0)
             # 入れ子で共有する閉じ記号は、空白で切り離さない。
             gap = "" if number_line[match.end():match.end() + 1] in ("*", "_", "~") else " "
-            return match.group("escapes") + " " + body + match.group("end_escapes") + gap
+            return match.group("escapes") + body + match.group("end_escapes") + gap
 
         while True:
             url_spans = [(m.start(), m.end()) for m in url_re.finditer(number_line)]
