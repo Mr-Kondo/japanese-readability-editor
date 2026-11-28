@@ -114,6 +114,8 @@ The advisor also reproduced a URL mask swallowing a following Markdown table cel
 A failing test was retained before treating `|` as a path delimiter.
 Another failing test covered following numbers after Markdown emphasis.
 Matched surrounding Markdown emphasis delimits the path; internal path characters remain intact.
+URL reports now omit matched outer emphasis. Formatting-only URL edits can stop raising URL alarms.
+ASCII punctuation such as `,`, `!` and `:` can still attach following prose or numbers to a URL.
 Underscore closers cannot split an internal word.
 Unwrap complete emphasis before masking URLs, so multiple enclosed URLs remain separate.
 Matched asterisk emphasis around negative numbers retains the sign and identifier protection.

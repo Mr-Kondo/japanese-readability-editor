@@ -477,6 +477,10 @@ class SignedClockNumberTest(unittest.TestCase):
                         self.assertTrue(changed["added"])
         self.assertTrue(run("午後**15時**", "午後3時")["numbers"]["missing"])
         self.assertEqual(run("午後**3時間**", "午後3時間")["numbers"], {"missing": [], "added": []})
+        for hour in ("10", "03"):
+            for qualifier in ("午前", "午後"):
+                self.assertEqual(run("**" + qualifier + "**" + hour + "時間",
+                                     qualifier + hour + "時間")["numbers"], {"missing": [], "added": []})
 
     def test_emphasis_budget_boundary_keeps_numeric_comparison(self):
         for count, expected in ((252, "-120円"), (253, "120円")):
