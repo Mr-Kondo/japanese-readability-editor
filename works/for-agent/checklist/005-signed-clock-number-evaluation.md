@@ -1,10 +1,10 @@
 Completed: implementation, frozen comparisons, isolated audit and full tests pass.
 Next: finish final reviews and CI, release v0.25.2 and update this Mac.
-Open: delivery and cleanup remain pending; the app protects the audit workspace as this chat's primary checkout.
+Open: delivery and cleanup. The app protects the audit workspace as this chat's primary checkout.
 
 # Signed and Clock Number Evaluation Implementation Plan
 
-> Execute the approved checklist with `superpowers:executing-plans`. Preserve the role assignments below.
+> Use `superpowers:executing-plans` for this checklist. Preserve the roles below.
 
 **Goal:** Evaluate numeric comparison of triangle signs and Japanese AM/PM clock times.
 
@@ -63,8 +63,9 @@ The user approved these evaluation boundaries on 2026-11-29. Adoption depends on
 5. Adopt only evaluated behavior. If wider parsing is required, record why and request a design decision.
 
 ASCII `-` and U+2212 `−` are signs.
-An ASCII letter, digit, comma, decimal point, asterisk, kanji or katakana blocks this interpretation.
-A minus directly after an extracted numeric item, or separated only by whitespace, is a range separator.
+ASCII letters, digits, commas, decimal points and asterisks block this interpretation.
+So do kanji and katakana.
+A minus after a numeric item is a range separator, including whitespace-only gaps.
 This includes unit-bearing ranges.
 Hyphenated identifiers, dates and numeric ranges retain their prior behavior.
 Japanese prose can precede a negative amount.
@@ -75,12 +76,12 @@ This is required for transitive equivalence with both `午前03時` and `午前3
 Other padded numbers and durations retain existing normalization.
 Space-separated qualifiers remain a known detection limit.
 Inherited qualifiers and word-form negatives need human review.
-Signs after kanji/katakana labels and whitespace-separated lists of signed values remain detection limits.
+Signs after kanji/katakana labels remain detection limits, as do whitespace-separated signed lists.
 Supplementary Red tests preserve unrecognized-counter and spaced ranges without new alarms.
 The frozen equivalent-expression group remains unchanged.
 
 Review resolution: protecting non-ASCII URL paths extends the old ASCII-only URL tokens.
-Extend only a greedy ASCII URL match ending in `/` immediately before a non-ASCII path.
+Extend only a greedy ASCII URL match ending in `/` before non-ASCII path text containing another `/`.
 Record that extended token in existing URL fields; retain old term and role masking.
 This intentional scope extension prevents duplicate numeric alarms within protected URLs.
 Undelimited prose attached to a URL can hide a following number; this remains a lexical limit.
@@ -129,7 +130,7 @@ The grep role's scope map must be incorporated before tests are finalized.
 - [x] Run the frozen old/new evaluation. Detect every scoped meaning-changing case.
 - [x] Require zero new false alarms in equivalent/control cases.
 - [x] Run `python3 -m unittest discover -s tests`. Report optional-analyzer skips explicitly.
-- [ ] Run both review modes for implementation and effect verification. Record findings and resolutions.
+- [x] Run both review modes for implementation and effect verification. Record findings and resolutions.
 - [x] Record adoption or rejection with counts, evidence paths, and synthetic-evaluation limitations.
 
 ## Task 3: Review, Delivery, and Cleanup
@@ -154,16 +155,18 @@ The grep role's scope map must be incorporated before tests are finalized.
 
 ### Final pre-merge evidence
 
-- Final runtime SHA-256: `fecc1e123ab3ad5bd5be705e28fb564e74784a9e5a3a764cf04909872ddd5df3`.
-- Focused comparison: 77 tests, four optional-analyzer skips, no failures.
-- Clean staged source: 979 tests, 13 optional-analyzer skips, no failures.
-- Original checkout: 981 tests, 13 skips. Two additional pre-existing user tests are excluded from the PR.
-- Frozen fixture: 58 expected results; historical rewrite screen: 78 pairs, unchanged numeric and URL alarms.
-- Frozen extraction screen: 208 documents, 29 scoped changes (19 negative values, 10 clocks), none unexplained.
-- Reuse the existing skill's scripts/references/VERSION layout, packaging and documented manual update procedure.
+- Final runtime SHA-256: `e072b34cd2b065bea2242ef3b101071fa5371578479abf75665c9de5a7c454f6`.
+- Focused comparison: 82 tests, four optional-analyzer skips, no failures.
+- Clean staged source: 984 tests, 13 optional-analyzer skips, no failures.
+- Original checkout: 986 tests, 13 skips. Two additional pre-existing user tests are excluded from the PR.
+- Frozen fixture: 58 expected results. The 78-pair screen has unchanged numeric and URL alarms.
+- Extraction screen: 208 documents; 29 scoped changes (19 negatives, 10 clocks); none unexplained.
+- Reuse the skill's scripts/references/VERSION layout and packaging, plus its manual update procedure.
   Do not add installer abstractions: the project deliberately removed the old installer (ADR).
-- Isolated audit confirms the runtime hash, whitespace checks and 977-test result.
+- Isolated audits confirm their candidate hashes, whitespace checks and corresponding test results.
   Its conditional suggestion about negative clock padding is outside valid clock-hour semantics.
+- Final overview and detail reviews completed. The main agent recorded URL scope growth and range limits.
+  The detail review passes both stages; the overview conditions are resolved by explicit disclosures.
 - This is a pre-merge checklist snapshot. Record post-merge release, Mac verification and cleanup on Issue #219.
 
 ### 2026-11-29: Investigation and Approval Draft

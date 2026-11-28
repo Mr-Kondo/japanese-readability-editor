@@ -71,7 +71,7 @@ _CURRENCY_UNIT = "ドル|ユーロ"
 _COUNTER_VARIANT = "ヶヵケカか箇"  # 「○か所」「○か月」の「か」の書き方
 # shortcut: 隣接する▲/△は負号とする。箇条書きとの区別が必要になったら文脈を解析する。
 NUMBER_RE = re.compile(
-    r"(?:[▲△]|(?<![\dA-Za-z.,*一-龥ァ-ヴー])[-−]|(?:午前|午後)(?=(?:0?\d|1[0-2])時(?!間)))?"
+    r"(?:[▲△]|(?<![\dA-Za-z.,*●○〇×・°)）」』】一-龥ァ-ヴー])[-−]|(?:午前|午後)(?=(?:0?\d|1[0-2])時(?!間)))?"
     r"\d+(?:[.,]\d+)*[万億兆]?"  # 3万円、1億2000万円(「1億」と「2000万円」に分かれる)の万・億・兆
     r"(?:\s?(?:%|[A-Za-z]+"
     r"|(?:ナノ|マイクロ|ミリ)秒"  # 「ミリ」だけで切れないよう、秒を伴う形を先に試す
@@ -315,15 +315,38 @@ def collect_line_items(number: int, line: str, doc: Document, markdown: bool, an
     # shortcut: 区切りのない後続文もURLパスとする。区別が必要ならURL構文を明示させる。
     url_delimiters = r"\s<>`\"「」『』()。、，．！？：；（）［］｛｝〈〉《》【】〔〕…‥“”‘’|"
     # ASCIIパス末尾から / まで戻らず、直後が非ASCIIのパスだけを延長する。
-    url_pattern = "(?:" + measure.URL_RE.pattern + r")(?<=/)(?=[^\x00-\x7F]|$)[^" + url_delimiters + "]*"
-    # 末尾の ? でパスを最短一致にし、最初の強調の閉じ記号までを URL とする。
-    wrapped_url = (r"(?<!\\)(?P<emphasis>\*{1,3}|(?P<underscore>_{1,3})|~~)(?P<wrapped>" + url_pattern +
-                   r"?)(?P=emphasis)(?(underscore)(?!\w))|") if markdown else ""
-    url_re = re.compile(wrapped_url + url_pattern + "|(?:" + measure.URL_RE.pattern + ")", measure.URL_RE.flags)
-    for match in url_re.finditer(line):
-        url = match.group("wrapped") if markdown and match.group("wrapped") else match.group(0)
-        doc.urls.append(Item(number, url.rstrip(".,)")))
-    number_line = url_re.sub(" ", line)
+    url_tail = "[^" + url_delimiters + "]"
+    url_pattern = "(?:" + measure.URL_RE.pattern + r")(?<=/)(?=[^\x00-\x7F])(?=" + url_tail + "*/)" + url_tail + "*"
+    url_re = re.compile(url_pattern + "|(?:" + measure.URL_RE.pattern + ")", measure.URL_RE.flags)
+    number_line = line
+    if markdown:
+        # URLごとではなく強調全体を先に外し、同じ強調内の複数URLと前後の数値を残す。
+        emphasis = (r"(?<![\\*])(?P<escapes>(?:\\\\)*)(?P<marker>(?P<star>(?P<nested>\*{3})|\*+)|(?P<underscore>(?<!\w)_{1,3})|~~)"
+                    r"(?(star)(?!\*))(?(underscore)(?!_))(?=\S)(?P<body>(?:\\.|(?!(?(underscore)(?<!\w))(?P=marker)).)*?)(?<!\\)(?P<end_escapes>(?:\\\\)*)(?<!\s)"
+                    r"(?(star)(?<!\*))(?(nested)\*{1,3}|(?P=marker))(?(underscore)(?![^\W_]))")
+        def unwrap_emphasis(match):
+            if any(start <= match.start() < end for start, end in url_spans):
+                return match.group(0)
+            body = match.group("body")
+            if not (re.search(url_pattern, body, measure.URL_RE.flags) or (
+                number_line[max(0, match.start() - 1):match.start()] not in ("-", "−") and
+                (re.match(r"[-−]\d", normalize(number_line[match.end():match.end() + 2])) or
+                 re.search(r"(?:^|\*{1,3})[-−]\d", normalize(body)))
+            )):
+                return match.group(0)
+            # 入れ子で共有する閉じ記号は、空白で切り離さない。
+            gap = "" if number_line[match.end():match.end() + 1] in ("*", "_", "~") else " "
+            return match.group("escapes") + " " + body + match.group("end_escapes") + gap
+
+        while True:
+            url_spans = [(m.start(), m.end()) for m in url_re.finditer(number_line)]
+            unwrapped = re.sub(emphasis, unwrap_emphasis, number_line)
+            if unwrapped == number_line:
+                break
+            number_line = unwrapped
+    for match in url_re.finditer(number_line):
+        doc.urls.append(Item(number, match.group(0).rstrip(".,)")))
+    number_line = url_re.sub(" ", number_line)
     line = measure.URL_RE.sub(" ", line)
     if markdown:
         for pattern in (measure.QUOTE_RE, HEADING_MARK_RE, measure.LIST_ITEM_RE):
@@ -331,8 +354,6 @@ def collect_line_items(number: int, line: str, doc: Document, markdown: bool, an
             number_line = pattern.sub("", number_line)
     line = normalize(line)
     number_line = normalize(number_line)
-    if markdown:
-        number_line = re.sub(r"(?<![\\*])(\*{1,3})([-−]\d[^*\n]*?)\1(?!\*)", r" \2 ", number_line)
     previous_end = -1
     for m in NUMBER_RE.finditer(number_line):
         text = m.group(0).replace(" ", "")
@@ -342,7 +363,11 @@ def collect_line_items(number: int, line: str, doc: Document, markdown: bool, an
         ):
             text = text[1:]
         previous_end = m.end()
-        doc.numbers.append(Item(number, text, number_key(text)))
+        key = number_key(text)
+        # 抽出されなかった無効な午前・午後を、有効な24時制と同値にしない。
+        if text.endswith("時") and number_line[max(0, m.start() - 2):m.start()] in ("午前", "午後"):
+            key = "invalid-clock:" + key
+        doc.numbers.append(Item(number, text, key))
     doc.roles += [Item(number, m.group(0)) for m in ROLE_RE.finditer(line)]
     for pattern in (ASCII_TERM_RE, KATAKANA_TERM_RE):
         doc.terms += [Item(number, m.group(0), analyzer.term_key(m.group(0))) for m in pattern.finditer(line)]

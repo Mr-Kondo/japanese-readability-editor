@@ -18,7 +18,11 @@ The fixture is `tests/fixtures/signed-clock-numbers.json`.
 | ---------------------- | ----: | ---------------------------------- | ------------------------------- |
 | Meaning changes        |    14 | 3 flagged; 1 exact expected result | 14 flagged; all 14 exact        |
 | Equivalent expressions |    20 | 10 false alarms                    | Zero false alarms; all 20 exact |
-| Controls               |    24 | Zero false alarms                  | Zero false alarms; all 24 exact |
+| Legacy controls        |    24 | Zero alarms                        | Zero alarms; all 24 exact       |
+
+The 14 exact results concern these authored contexts, not all adjacent minus signs.
+Kanji/katakana labels can still hide a lost minus; for example, `前年比-3.2%` to `前年比3.2%`.
+The 24 controls preserve prior behavior, including known misses on separated or invalid qualifiers.
 
 An exact result matches both complete missing and added lists.
 A flagged case has at least one missing or added item.
@@ -29,7 +33,7 @@ The old runtime source SHA-256 is `1fb00e93da2d43365db007362d8ebce9b4fd54c8a020e
 The fixture SHA-256 is `336580d14c0bcb703fad5af29e302f0d53b78596b60176c920fc7d62b4f0d3bf`.
 The base commit is `460b8bd8245dd44d7a8e596645890c4887d00a2c`.
 Final candidate SHA-256:
-`fecc1e123ab3ad5bd5be705e28fb564e74784a9e5a3a764cf04909872ddd5df3`.
+`e072b34cd2b065bea2242ef3b101071fa5371578479abf75665c9de5a7c454f6`.
 The fixture, 78-pair screen and 208-document screen were rerun against this candidate.
 
 ## Boundaries
@@ -37,11 +41,13 @@ The fixture, 78-pair screen and 208-document screen were rerun against this cand
 - Adjacent `▲` and `△` mean negative. ASCII and Unicode minus notation compare equally.
 - Only adjacent valid `午前` or `午後` hours ending in `時` are clock qualifiers.
 - `午前0時` and `午前12時` mean midnight; `午後0時` and `午後12時` mean noon.
-- Durations ending in `時間`, invalid qualified hours and separated qualifiers keep prior behavior.
-- Dates, numeric ranges, list markers, protected Markdown code and URLs remain controls.
+- Durations ending in `時間` and separated qualifiers keep prior behavior.
+- Invalid qualified hours differ from valid clocks. Their numeric text remains displayed.
+  Removing an invalid qualifier can therefore raise an alarm, such as `午後15時` to `15時`.
+- The frozen date, range, list, protected-code and URL cases retain their expected results.
 - Existing percent and counter normalization stays in effect.
 - Valid clock hours normalize padding; other padded numbers and durations keep prior behavior.
-- Minus signs directly after extracted numeric items, or separated only by whitespace, remain range separators.
+- Minus signs after numeric items remain range separators, including whitespace-only gaps.
   Kanji and katakana labels also block minus interpretation, preserving unrecognized-counter ranges.
 - Displayed items retain normalized source notation and source line numbers.
 
@@ -53,7 +59,9 @@ The failures include missing sign/period changes and false alarms on equivalent 
 Red logs, frozen source, hashes and review responses are private under `feedback/issue-219/`.
 Planning and Red-test reviews preceded the runtime change.
 Three supplementary methods were added after the 63-test frozen Red run.
-Audit follow-ups added eleven more methods; the final comparison suite has 77 tests.
+Audit follow-ups added sixteen more methods; the final comparison suite has 82 tests.
+The clean release source passes 984 tests with 13 optional-analyzer skips.
+The original checkout has two additional pre-existing user tests, excluded from the release.
 Implementation and effect reviews follow validation.
 
 Before candidate execution, 78 existing OPQ3 rewrite pairs were frozen as a regression screen.
@@ -65,23 +73,39 @@ Every changed item must be an adjacent sign or valid clock normalization.
 
 The candidate changed no numeric alarms in the 78 existing rewrite pairs.
 URL alarms also remained unchanged on those same pairs.
+Extended non-ASCII path shapes occur in 0 of 78 pairs and 0 of 208 documents.
+Those screens do not validate the new URL/emphasis paths.
+Supplementary synthetic regressions cover them.
 The 208-document screen found 29 extraction differences.
 All 29 match the predeclared sign or clock patterns; no numeric items were added or lost.
 The screen compares ordered occurrences, including repeated values on the same source line.
 The private adjudication record contains each before/after item and source location.
-Context inspection found 19 negative values and 10 qualified clock hours among those 29 items.
+Pattern categories contain 19 negatives and 10 qualified clocks.
+The main agent checked all 29 occurrences against their frozen source lines and adjacent context.
+These implementer judgments are not independent validation or held-out evidence.
 An earlier 31st change incorrectly treated a masked phone-number separator as a minus sign.
 A failing regression test reproduced that case.
 The fix excludes asterisks before minus signs.
+Preserving legacy unit-bearing and spaced ranges removed one further difference, reducing 30 to 29.
 These are extraction checks.
 The ratio of changed items does not estimate a real-world false-alarm rate.
+Parenthesized telephone prefixes retain unsigned separators, including `(03)-1234-5678`.
+The supplementary Red run retained both ASCII and full-width parenthesis failures before correction.
+Hiragana-ending ranges remain an accepted regression, such as `3回ほど-5回ほど`.
+Adding hiragana to the guard would also suppress ordinary negative amounts such as `差額は-120円`.
+The main agent retains this documented tradeoff rather than add semantic range parsing.
+The 208 raw sources contain one kanji-adjacent `-`/`−` plus digit, and none after hiragana.
+The kanji occurrence is `第1版−1` in `docs/human-evaluation.md`, line 243.
+These are raw text counts, not annotated negatives or a recall estimate.
+Sixteen of the 19 negative extraction changes occur in one token-usage document.
+The 29 context checks are not independent documents and do not measure missed negatives.
 
 The first candidate exposed a protected-URL failure for non-ASCII paths.
 The fix masks extended URL paths only for number extraction.
-It extends only ASCII matches ending in `/` immediately before non-ASCII path text.
+It extends ASCII matches ending in `/` before non-ASCII path text that contains another `/`.
 ASCII paths followed by Japanese prose retain their prior URL boundary.
 The complete extended path is recorded in the existing URL-report fields.
-Thus `https://example.com/第3版` to `https://example.com/第4版` raises a URL-change alarm.
+Thus `https://example.com/第3版/案内` to `https://example.com/第4版/案内` raises a URL-change alarm.
 The failing test for that URL report was retained before the correction.
 Term and role extraction retain their old URL masking.
 The same 208 frozen documents show no changes in terms, roles or URL extraction.
@@ -90,13 +114,17 @@ A failing test was retained before treating `|` as a path delimiter.
 Another failing test covered following numbers after Markdown emphasis.
 Matched surrounding Markdown emphasis delimits the path; internal path characters remain intact.
 Underscore closers cannot split an internal word.
+Unwrap complete emphasis before masking URLs, so multiple enclosed URLs remain separate.
 Matched asterisk emphasis around negative numbers retains the sign and identifier protection.
 A further failing test pinned the boundary between URLs and subsequent prose numbers.
 The audit added full-width exclamation marks, question marks, colons and semicolons to this check.
 Both failures were retained before correction; the final focused tests pass.
 The table above measures only numeric alarms; changing protected paths can still raise a URL alarm.
 The final URL narrowing and escaped-wrapper correction have retained failing tests.
-Adjudication identifies the runtime hash; its pattern checks do not replace the manual context judgments.
+Further Red tests cover nested emphasis and invalid-to-valid clock comparisons.
+The advisor's bold-label example has retained Red evidence before the emphasis correction.
+Escaped markers inside emphasis have a retained failing regression before correction too.
+Adjudication identifies the runtime hash. Pattern checks do not replace manual context judgments.
 
 ## Limits
 
@@ -109,8 +137,9 @@ An adjacent triangle used as a bullet can still be interpreted as a negative sig
 Inherited qualifiers (`午後1時から5時`) are not propagated to later hours.
 Word-form negatives (`マイナス3.2%`) are not equated with triangle signs.
 Minus signs after kanji or katakana labels are not recognized as negative signs.
-Whitespace-separated numeric items retain unsigned range interpretation, even for a list of signed values.
-Identifiers masked with symbols other than the tested ASCII asterisk can still be read as negative values.
+Whitespace-separated numbers retain unsigned range interpretation, including signed lists.
+Mask tests cover `*` / `●` / `○` / `〇` / `×` / `・`.
+Other symbols can still be read as negative values.
 Supplementary failing tests preserved `3名-5名`, `第3章-2節` and `3人 -5人` without new alarms.
 Supplementary tests pin these limits and padding differences for durations and counts.
 These limits are outside the 20 frozen equivalent cases.
@@ -122,12 +151,15 @@ Adding `午後` to `3時` therefore raises an alarm, even if the writer intended
 A recognized non-ASCII URL path ends at whitespace or the enumerated punctuation delimiters.
 Unpunctuated prose attached to that URL is ambiguous and is masked as part of the path.
 Editing that attached prose can therefore also raise a URL-change alarm on an unchanged URL.
-For example, `https://example.com/で午後5時に配信` hides the trailing clock.
+For example, `https://example.com/で午後5時に/配信` hides the trailing clock.
 Separate prose from a URL with whitespace or punctuation before relying on number comparison.
 This local path-mask extension is an explicit compatibility limit, not complete URL parsing.
 Curly quotes and full-width comma or period delimit the extended path.
 Mixed ASCII/non-ASCII path segments that do not follow this boundary keep the old ASCII-only mask.
+Single non-ASCII path segments also retain the old mask; their numbers can raise numeric alarms.
 The cost of URL-attached-prose ambiguity has not been measured in real-world use.
+Comma-adjacent signed lists can lose a minus sign. So can emphasis after preceding numbers.
+Hyphens after hiragana can be read as signs, including ranges such as `3回ほど-5回ほど`.
 Optional Sudachi tests were skipped; the extraction evidence uses the regex analyzer.
 
 ## References
