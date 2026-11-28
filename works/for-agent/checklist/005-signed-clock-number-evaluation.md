@@ -158,7 +158,7 @@ The grep role's scope map must be incorporated before tests are finalized.
 
 ### Final pre-merge evidence
 
-- Final runtime SHA-256: `62d52316d57b821f13928e67fb9bab8ea4b2eb5763a61597f7d9059030b96efe`.
+- Final runtime SHA-256: `5b82c1553305e98b2b5d33d80f7c03f51ce569d0ed24fd6ede74f49fc4cdb204`.
 - Focused comparison: 84 tests, four optional-analyzer skips, no failures.
 - Clean staged source: 986 tests, 13 optional-analyzer skips, no failures.
 - Original checkout: 988 tests, 13 skips. Two additional pre-existing user tests are excluded from the PR.

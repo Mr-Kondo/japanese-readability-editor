@@ -330,8 +330,8 @@ def collect_line_items(number: int, line: str, doc: Document, markdown: bool, an
                 return match.group(0)
             body = match.group("body")
             normalized_body = normalize(re.sub(r"\\([\\-])", r"\1", body))
-            preceding = normalize(number_line[max(0, match.start() - 2):match.start()])
-            following = normalize(number_line[match.end():match.end() + 4])
+            preceding = normalize(re.sub(r"\\([\\-])", r"\1", number_line[max(0, match.start() - 2):match.start()]))
+            following = normalize(re.sub(r"\\([\\-])", r"\1", number_line[match.end():match.end() + 4]))
             has_url = re.search(url_pattern, body, measure.URL_RE.flags)
             if not (has_url or re.search(r"(?:午前|午後)\d+時(?!間)", preceding + normalized_body + following) or (
                 preceding.endswith(("-", "−", "▲", "△")) and

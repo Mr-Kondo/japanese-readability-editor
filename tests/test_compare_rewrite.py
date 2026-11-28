@@ -352,6 +352,20 @@ class SignedClockNumberTest(unittest.TestCase):
             self.assertEqual(run("差額：-120円", "差額：-" + marker + "120円" + marker)["numbers"],
                              {"missing": [], "added": []})
             self.assertEqual(run("差額：-120円", label + "-120円")["numbers"], {"missing": [], "added": []})
+            self.assertEqual(run("差額：-120円", label + r"\-120円")["numbers"],
+                             {"missing": [], "added": []})
+            escaped_change = run(label + r"\-120円", label + "120円")["numbers"]
+            self.assertEqual(texts(escaped_change["missing"]), ["-120円"])
+            self.assertEqual(texts(escaped_change["added"]), ["120円"])
+            for amount_marker in ("", "*", "**", "_", "__", "~~"):
+                amount = amount_marker + "120円" + amount_marker
+                escaped = label + r"\-" + amount
+                self.assertEqual(run(escaped, "差額：-120円")["numbers"], {"missing": [], "added": []})
+                changed = run(escaped, label + amount)["numbers"]
+                self.assertEqual(texts(changed["missing"]), ["-120円"])
+                self.assertEqual(texts(changed["added"]), ["120円"])
+                identifier = marker + "GPT" + marker + r"\-" + amount_marker + "4" + amount_marker
+                self.assertEqual(run(identifier, "GPT-4")["numbers"], {"missing": [], "added": []})
             changed = run(label + "-120円", label + "120円")["numbers"]
             self.assertEqual(texts(changed["missing"]), ["-120円"])
             self.assertEqual(texts(changed["added"]), ["120円"])
