@@ -8,6 +8,7 @@ import os
 import subprocess
 import sys
 import unittest
+from itertools import product
 from pathlib import Path
 
 from helpers import SCRIPTS_DIR, copy_real_skill, dedent, load_module, run_script, temporary_directory
@@ -215,6 +216,383 @@ class NumberUnitTest(unittest.TestCase):
                     result = run("費用は3万円である。\n", f"費用は{after}である。\n", analyzer)
                     self.assertEqual((texts(result["numbers"]["missing"]), texts(result["numbers"]["added"])),
                                      (["3万円"], [expected]), after)
+
+
+class SignedClockNumberTest(unittest.TestCase):
+    def test_frozen_signed_clock_cases(self):
+        cases = json.loads((Path(__file__).parent / "fixtures" / "signed-clock-numbers.json").read_text(encoding="utf-8"))
+        for analyzer in ANALYZERS:
+            for case in cases:
+                with self.subTest(analyzer=analyzer.name, case=case["id"]):
+                    result = run(case["before"], case["after"], analyzer)["numbers"]
+                    self.assertEqual({key: texts(result[key]) for key in ("missing", "added")},
+                                     {key: case[key] for key in ("missing", "added")})
+
+    def test_other_padding_and_durations_keep_existing_differences(self):
+        for before, after in (("03時間", "3時間"), ("03人", "3人")):
+            with self.subTest(before=before):
+                result = run(before, after)["numbers"]
+                self.assertEqual(texts(result["missing"]), [before])
+                self.assertEqual(texts(result["added"]), [after])
+
+    def test_context_beyond_adjacent_signs_and_hours_needs_human_check(self):
+        cases = [
+            ("午後1時から5時", "午後1時から午後5時", ["5時"], ["午後5時"]),
+            ("▲3.2%", "マイナス3.2%", ["▲3.2%"], ["3.2%"]),
+            ("3時", "午後3時", ["3時"], ["午後3時"]),
+        ]
+        for before, after, missing, added in cases:
+            with self.subTest(before=before):
+                result = run(before, after)["numbers"]
+                self.assertEqual({key: texts(result[key]) for key in ("missing", "added")},
+                                 {"missing": missing, "added": added})
+        self.assertEqual(numbers("-1,-3"), ["-1", "3"])
+        self.assertEqual(numbers("5人 **-3人**"), ["5人", "3人"])
+        for prefix in ("前年比", "コスト"):
+            self.assertEqual(run(prefix + "-3.2%", prefix + "3.2%")["numbers"], {"missing": [], "added": []})
+        result = run("3回ほど-5回ほど", "3回ほど～5回ほど")["numbers"]
+        self.assertEqual(texts(result["missing"]), ["-5回"])
+        self.assertEqual(texts(result["added"]), ["5回"])
+
+    def test_numbers_after_url_punctuation_are_not_hidden(self):
+        for punctuation in ("。", ")", "」", "！", "？", "：", "；", "）", "】", "…", "］", "｝", "〉", "》", "〕", "‥", "]", "}"):
+            with self.subTest(punctuation=punctuation):
+                self.assertEqual(numbers("https://example.com/午後3時/▲120" + punctuation + "開場は午後5時。"),
+                                 ["午後5時"])
+
+    def test_signed_clock_items_keep_source_lines(self):
+        for analyzer in ANALYZERS:
+            result = run("見出し\n午後3時\n▲120円", "見出し\n午前3時\n120円", analyzer)["numbers"]
+            self.assertEqual([item.to_dict() for item in result["missing"]],
+                             [{"line": 2, "text": "午後3時"}, {"line": 3, "text": "▲120円"}])
+            self.assertEqual([item.to_dict() for item in result["added"]],
+                             [{"line": 2, "text": "午前3時"}, {"line": 3, "text": "120円"}])
+
+    def test_masked_identifier_hyphens_are_not_negative_signs(self):
+        for count in range(1, 7):
+            masked = "090-" + "*" * count + "-5678 "
+            self.assertEqual(numbers(masked * 2), ["090", "5678"] * 2)
+        self.assertEqual(numbers("090-****-5678 " * 100), ["090", "5678"] * 100)
+        self.assertEqual(numbers(r"090-\*\*\*\*-5678"), ["090", "5678"])
+        self.assertEqual(numbers("090-****-5678"), ["090", "5678"])
+        for prefix in ("No.", "識別"):
+            self.assertEqual(numbers(prefix + "****-5678と" + prefix + "****-1234"), ["5678", "1234"])
+        for marker in ("●", "○", "〇", "×", "・"):
+            with self.subTest(marker=marker):
+                self.assertEqual(numbers("090-" + marker * 4 + "-5678"), ["090", "5678"])
+        self.assertEqual(run("3°-5°", "3°～5°")["numbers"], {"missing": [], "added": []})
+
+    def test_bare_iri_tokens_end_at_a_delimiter(self):
+        for path in ("で午後5時に/配信", "案内を/参照"):
+            with self.subTest(path=path):
+                self.assertEqual(numbers("https://example.com/" + path), [])
+        self.assertEqual(numbers("https://example.com/。開場は午後5時"), ["午後5時"])
+        before, after = "https://example.com/docsを参照", "https://example.com/docsをご覧ください"
+        result = run(before, after)["urls"]
+        self.assertEqual(result, {"missing": [], "added": []})
+        self.assertEqual(numbers("https://example.com/a午後3時"), ["午後3時"])
+
+    def test_non_ascii_url_changes_are_reported_as_urls(self):
+        before, after = "https://example.com/第3版/案内", "https://example.com/第4版/案内"
+        result = run(before, after)
+        self.assertEqual(texts(result["urls"]["missing"]), [before])
+        self.assertEqual(texts(result["urls"]["added"]), [after])
+        self.assertEqual(result["numbers"], {"missing": [], "added": []})
+
+    def test_url_paths_do_not_hide_markdown_table_cells(self):
+        result = run("|https://example.com/案内/入口|120円|", "|https://example.com/案内/入口|150円|")
+        self.assertEqual(texts(result["numbers"]["missing"]), ["120円"])
+        self.assertEqual(texts(result["numbers"]["added"]), ["150円"])
+
+    def test_url_paths_do_not_hide_numbers_after_markdown_emphasis(self):
+        for marker in ("*", "**", "_", "__", "~~"):
+            with self.subTest(marker=marker):
+                gap = " " if "_" in marker else ""
+                result = run(marker + "https://example.com/案内/入口" + marker + gap + "料金120円",
+                             marker + "https://example.com/案内/入口" + marker + gap + "料金150円")
+                self.assertEqual(texts(result["numbers"]["missing"]), ["120円"])
+                self.assertEqual(texts(result["numbers"]["added"]), ["150円"])
+                self.assertEqual(result["urls"], {"missing": [], "added": []})
+
+    def test_non_ascii_url_paths_keep_internal_markdown_characters(self):
+        for path in ("案内_続き", "案内a_第", "案内*続き", "案内~続き"):
+            for marker in ("", "**", "_"):
+                with self.subTest(path=path, marker=marker):
+                    before = "https://example.com/" + path + "3版/入口"
+                    after = "https://example.com/" + path + "4版/入口"
+                    result = run(marker + before + marker, marker + after + marker)
+                    self.assertEqual(texts(result["urls"]["missing"]), [before])
+                    self.assertEqual(texts(result["urls"]["added"]), [after])
+                    self.assertEqual(result["numbers"], {"missing": [], "added": []})
+        before = "https://example.com/価格/*-120円*/一覧"
+        after = before.replace("-120", "−120")
+        result = run(before, after)
+        self.assertEqual(result["numbers"], {"missing": [], "added": []})
+        self.assertEqual(texts(result["urls"]["missing"]), [before])
+        self.assertEqual(texts(result["urls"]["added"]), [after])
+
+    def test_negative_signs_inside_markdown_emphasis_are_preserved(self):
+        for outer, inner in (("**", "_"), ("**", "__"), ("**", "*"), ("~~", "_"),
+                             ("~~", "__"), ("~~", "*"), ("_", "**"), ("__", "*")):
+            for sign in ("-", "−", "▲", "△", r"\-"):
+                with self.subTest(outer=outer, inner=inner, sign=sign):
+                    amount = outer + inner + "120円" + inner + outer
+                    before = sign + amount
+                    self.assertEqual(run(before, "-120円")["numbers"], {"missing": [], "added": []})
+                    changed = run(before, amount)["numbers"]
+                    self.assertTrue(changed["missing"])
+                    self.assertTrue(changed["added"])
+        for before, after in (("GPT-4", "**GPT**-4"), ("差額-120円", "**差額**-120円"),
+                              ("GPT-4", "GPT**-4**"), ("差額-120円", "差額**-120円**"),
+                              ("GPT-4", "_GPT_-4"), ("GPT-4", "__GPT__-4"),
+                              ("GPT-4", "~~GPT~~-4"), ("GPT-4", r"GPT\-4"),
+                              ("03-1234-5678", r"03\-1234\-5678"),
+                              ("-120円", r"\-120円"), ("3-5", r"3\-5"),
+                              ("**-120円**", r"**\-120円**")):
+            with self.subTest(before=before, after=after):
+                self.assertEqual(run(before, after)["numbers"], {"missing": [], "added": []})
+        for marker in ("", "*", "**", "_", "__", "~~"):
+            escaped = marker + r"\-120円" + marker
+            self.assertEqual(run(escaped, "-120円")["numbers"], {"missing": [], "added": []})
+            changed = run(escaped, marker + "120円" + marker)["numbers"]
+            self.assertEqual(texts(changed["missing"]), ["-120円"])
+            self.assertEqual(texts(changed["added"]), ["120円"])
+        for marker in ("*", "**", "_", "__", "~~"):
+            label = marker + "差額：" + marker
+            self.assertEqual(run("差額：-120円", "差額：-" + marker + "120円" + marker)["numbers"],
+                             {"missing": [], "added": []})
+            self.assertEqual(run("差額：-120円", label + "-120円")["numbers"], {"missing": [], "added": []})
+            self.assertEqual(run("差額：-120円", label + r"\-120円")["numbers"],
+                             {"missing": [], "added": []})
+            escaped_change = run(label + r"\-120円", label + "120円")["numbers"]
+            self.assertEqual(texts(escaped_change["missing"]), ["-120円"])
+            self.assertEqual(texts(escaped_change["added"]), ["120円"])
+            for amount_marker in ("", "*", "**", "_", "__", "~~"):
+                amount = amount_marker + "120円" + amount_marker
+                escaped = label + r"\-" + amount
+                self.assertEqual(run(escaped, "差額：-120円")["numbers"], {"missing": [], "added": []})
+                changed = run(escaped, label + amount)["numbers"]
+                self.assertEqual(texts(changed["missing"]), ["-120円"])
+                self.assertEqual(texts(changed["added"]), ["120円"])
+                identifier = marker + "GPT" + marker + r"\-" + amount_marker + "4" + amount_marker
+                self.assertEqual(run(identifier, "GPT-4")["numbers"], {"missing": [], "added": []})
+            changed = run(label + "-120円", label + "120円")["numbers"]
+            self.assertEqual(texts(changed["missing"]), ["-120円"])
+            self.assertEqual(texts(changed["added"]), ["120円"])
+        for marker in ("*", "**", "***"):
+            with self.subTest(marker=marker):
+                negative = marker + "-120円" + marker
+                equivalent = run(marker + "△120円" + marker, negative)
+                self.assertEqual(equivalent["numbers"], {"missing": [], "added": []})
+                result = run(negative, marker + "120円" + marker)
+                self.assertEqual(texts(result["numbers"]["missing"]), ["-120円"])
+                self.assertEqual(texts(result["numbers"]["added"]), ["120円"])
+        for sign in ("▲", "△"):
+            for marker in ("*", "**", "_", "__", "~~"):
+                for before in (sign + marker + "120円" + marker, marker + sign + "120円" + marker):
+                    with self.subTest(before=before):
+                        self.assertEqual(run(before, "-120円")["numbers"], {"missing": [], "added": []})
+                        changed = run(before, before.replace(sign, ""))["numbers"]
+                        self.assertTrue(changed["missing"])
+                        self.assertTrue(changed["added"])
+
+    def test_emphasis_can_start_before_a_url_without_hiding_numbers(self):
+        for marker in ("*", "**", "_", "~~"):
+            with self.subTest(marker=marker):
+                before = marker + "第2版 https://example.com/案内/入口" + marker + " 料金120円"
+                after = before.replace("120円", "150円")
+                result = run(before, after)
+                self.assertEqual(texts(result["numbers"]["missing"]), ["120円"])
+                self.assertEqual(texts(result["numbers"]["added"]), ["150円"])
+                self.assertEqual(numbers(before), ["2", "120円"])
+                self.assertEqual(result["urls"], {"missing": [], "added": []})
+        before = "**第2版 https://example.com/3 https://example.com/案内/入口** 料金120円"
+        self.assertEqual(numbers(before), ["2", "120円"])
+        result = run(before, before.replace("com/3", "com/4"))
+        self.assertEqual(texts(result["urls"]["missing"]), ["https://example.com/3"])
+        self.assertEqual(texts(result["urls"]["added"]), ["https://example.com/4"])
+
+    def test_nested_negative_emphasis_keeps_the_sign(self):
+        for count in range(1, 7):
+            before = "*" * count + "-120円" + "*" * count
+            result = run(before, before.replace("-120", "120"))["numbers"]
+            self.assertEqual(texts(result["missing"]), ["-120円"])
+            self.assertEqual(texts(result["added"]), ["120円"])
+        for outer, inner in product(("*", "**", "_", "__", "~~"), repeat=2):
+            shared = outer + "注記 " + inner + "-120円" + inner + outer
+            result = run(shared, shared.replace("-120", "120"))["numbers"]
+            self.assertEqual(texts(result["missing"]), ["-120円"])
+            self.assertEqual(texts(result["added"]), ["120円"])
+            before = outer + "注記 " + inner + "-120円" + inner + " を確認" + outer
+            result = run(before, before.replace("-120", "120"))["numbers"]
+            self.assertEqual(texts(result["missing"]), ["-120円"])
+            self.assertEqual(texts(result["added"]), ["120円"])
+        for closing in ("*", "**"):
+            with self.subTest(closing=closing):
+                negative = "***-120円" + closing + "の説明" + "*" * (3 - len(closing))
+                result = run(negative, negative.replace("-120", "120"))["numbers"]
+                self.assertEqual(texts(result["missing"]), ["-120円"])
+                self.assertEqual(texts(result["added"]), ["120円"])
+
+    def test_url_emphasis_preserves_underscores_and_multiple_urls(self):
+        before = "**a_b https://example.com/案内/入口**料金120円"
+        result = run(before, before.replace("120円", "150円"))
+        self.assertEqual(texts(result["numbers"]["missing"]), ["120円"])
+        self.assertEqual(texts(result["numbers"]["added"]), ["150円"])
+        self.assertEqual(result["urls"], {"missing": [], "added": []})
+        before = "**https://example.com/第3版/案内 https://example.com/別/入口**"
+        result = run(before, before.replace("第3版", "第4版"))
+        self.assertEqual(result["numbers"], {"missing": [], "added": []})
+        self.assertEqual(texts(result["urls"]["missing"]), ["https://example.com/第3版/案内"])
+        self.assertEqual(texts(result["urls"]["added"]), ["https://example.com/第4版/案内"])
+
+    def test_recognized_counter_ranges_keep_equivalent_hyphens(self):
+        for unit in ("回", "年", "月", "日", "件", "kg"):
+            with self.subTest(unit=unit):
+                result = run("3" + unit + "-5" + unit, "3" + unit + "～5" + unit)
+                self.assertEqual(result["numbers"], {"missing": [], "added": []})
+        self.assertEqual(numbers("-3～-1 ▲3%～▲1%"), ["-3", "-1", "▲3%", "▲1%"])
+
+    def test_legacy_unrecognized_and_spaced_ranges_do_not_gain_alarms(self):
+        for before, after in (("3名-5名", "3名～5名"), ("第3章-2節", "第3章の2節"),
+                              ("3人 -5人", "3人～5人"), ("(03)-1234-5678", "03-1234-5678"),
+                              ("（03）-1234-5678", "03-1234-5678")):
+            with self.subTest(before=before):
+                self.assertEqual(run(before, after)["numbers"], {"missing": [], "added": []})
+
+    def test_ascii_url_paths_do_not_swallow_attached_prose(self):
+        self.assertEqual(numbers("https://example.com/第3版"), ["3"])
+        result = run("https://example.com/docsに3件", "https://example.com/docsに4件")
+        self.assertEqual(texts(result["numbers"]["missing"]), ["3件"])
+        self.assertEqual(texts(result["numbers"]["added"]), ["4件"])
+        self.assertEqual(result["urls"], {"missing": [], "added": []})
+
+    def test_extended_url_punctuation_and_escaped_emphasis(self):
+        code = (f"import sys; sys.path.insert(0, {str(SCRIPTS_DIR)!r}); import compare_rewrite as c; "
+                "c.parse_document('*' + r'\\a' * 40, 'input.md', True, c.RegexAnalyzer()); "
+                "n = 256000; c.parse_document('*' * n + 'a' + '*' * (n - 1) + 'b' * n, "
+                "'input.md', True, c.RegexAnalyzer()); "
+                "c.parse_document(''.join('*' * k + 'a' for k in range(1600, 0, -1)), "
+                "'input.md', True, c.RegexAnalyzer()); "
+                "c.parse_document('*a ' * 256 + 'b' * 20000, 'input.md', True, c.RegexAnalyzer())")
+        subprocess.run([sys.executable, "-c", code], check=True, timeout=15, capture_output=True)
+        before = r"*注記 \* https://example.com/案内/入口*料金120円"
+        result = run(before, before.replace("120円", "150円"))
+        self.assertEqual(texts(result["numbers"]["missing"]), ["120円"])
+        self.assertEqual(texts(result["numbers"]["added"]), ["150円"])
+        self.assertEqual(result["urls"], {"missing": [], "added": []})
+        for count in (2, 4):
+            with self.subTest(backslashes=count):
+                before = "\\" * count + "**https://example.com/案内/入口**料金120円"
+                result = run(before, before.replace("120円", "150円"))
+                self.assertEqual(texts(result["numbers"]["missing"]), ["120円"])
+                self.assertEqual(texts(result["numbers"]["added"]), ["150円"])
+                self.assertEqual(result["urls"], {"missing": [], "added": []})
+        for delimiter in ("，", "．", "“", "”", "‘", "’"):
+            with self.subTest(delimiter=delimiter):
+                self.assertEqual(numbers("https://example.com/案内/入口" + delimiter + "3件"), ["3件"])
+        before, after = r"\*https://example.com/案内*第3版/入口", r"\*https://example.com/案内*第4版/入口"
+        result = run(before, after)
+        self.assertEqual(result["numbers"], {"missing": [], "added": []})
+        self.assertEqual(texts(result["urls"]["missing"]), [before[2:]])
+        self.assertEqual(texts(result["urls"]["added"]), [after[2:]])
+
+    def test_clock_emphasis_keeps_qualifiers(self):
+        for prefix_marker, unit_marker in product(("", "*", "**", "~~"), repeat=2):
+            for hour in ("3", "10", "03", "12", "0"):
+                with self.subTest(prefix_marker=prefix_marker, unit_marker=unit_marker, hour=hour):
+                    before = prefix_marker + "午後" + prefix_marker + hour + unit_marker + "時" + unit_marker
+                    self.assertEqual(run(before, "午後" + hour + "時")["numbers"],
+                                     {"missing": [], "added": []})
+                    changed = run(before, before.replace("午後", "午前"))["numbers"]
+                    self.assertTrue(changed["missing"])
+                    self.assertTrue(changed["added"])
+        for template in ("**午後*3時***", "*午後**3時***", "~~午後*3時*~~",
+                         "__午後*3時*__", "_午後**3時**_", "**午後3*時***"):
+            for hour in ("3", "10", "03", "12", "0"):
+                with self.subTest(nested=template, hour=hour):
+                    before = template.replace("3", hour)
+                    self.assertEqual(run(before, "午後" + hour + "時")["numbers"],
+                                     {"missing": [], "added": []})
+                    changed = run(before, before.replace("午後", "午前"))["numbers"]
+                    self.assertTrue(changed["missing"])
+                    self.assertTrue(changed["added"])
+        for marker in ("*", "**", "~~"):
+            for before in ("午後" + marker + "3時" + marker,
+                           marker + "午後" + marker + "3時",
+                           "午後" + marker + "3" + marker + "時",
+                           "午後3" + marker + "時" + marker,
+                           marker + "午後3時" + marker):
+                with self.subTest(before=before):
+                    for hour in ("3", "10", "03", "12", "0"):
+                        formatted = before.replace("3", hour)
+                        self.assertEqual(run(formatted, "午後" + hour + "時")["numbers"],
+                                         {"missing": [], "added": []})
+                        changed = run(formatted, formatted.replace("午後", "午前"))["numbers"]
+                        self.assertTrue(changed["missing"])
+                        self.assertTrue(changed["added"])
+        self.assertTrue(run("午後**15時**", "午後3時")["numbers"]["missing"])
+        self.assertEqual(run("午後**3時間**", "午後3時間")["numbers"], {"missing": [], "added": []})
+        for marker in ("*", "**", "~~"):
+            for hour in ("3", "10", "03", "12", "0"):
+                for unit in ("時" + marker + "間" + marker, marker + "時間" + marker):
+                    with self.subTest(duration=unit, hour=hour):
+                        before = "午後" + hour + unit
+                        self.assertEqual(run(before, "午後" + hour + "時間")["numbers"],
+                                         {"missing": [], "added": []})
+                        changed = run(before, "15" + unit)["numbers"]
+                        self.assertTrue(changed["missing"])
+                        self.assertTrue(changed["added"])
+        for hour in ("10", "03"):
+            for qualifier in ("午前", "午後"):
+                self.assertEqual(run("**" + qualifier + "**" + hour + "時間",
+                                     qualifier + hour + "時間")["numbers"], {"missing": [], "added": []})
+
+    def test_emphasis_budget_boundary_keeps_numeric_comparison(self):
+        for count, expected in ((252, "-120円"), (253, "120円")):
+            with self.subTest(markers=count + 4):
+                line = "注記 " + "~" * count + " **-120円**"
+                self.assertEqual(numbers(line), [expected])
+                result = run(line, line.replace("120", "150"))["numbers"]
+                self.assertEqual(texts(result["missing"]), [expected])
+                self.assertEqual(texts(result["added"]), [expected.replace("120", "150")])
+                sign_change = run(line, line.replace("-120", "120"))["numbers"]
+                self.assertEqual(bool(sign_change["missing"] or sign_change["added"]), count == 252)
+                clock = "注記 " + "~" * count + " 午後**3時**"
+                self.assertEqual(numbers(clock), ["午後3時" if count == 252 else "3時"])
+                changed = run(clock, clock.replace("午後", "午前"))["numbers"]
+                self.assertEqual(bool(changed["missing"] or changed["added"]), count == 252)
+                formatting = run(clock, clock.replace("**", ""))["numbers"]
+                self.assertEqual(bool(formatting["missing"] or formatting["added"]), count == 253)
+
+    def test_invalid_qualified_hours_are_not_equal_to_valid_times(self):
+        for before, after in (("午前13時", "午後1時"), ("午後15時", "午後3時"), ("午後15時", "15時")):
+            with self.subTest(before=before):
+                result = run(before, after)["numbers"]
+                self.assertTrue(result["missing"])
+                self.assertTrue(result["added"])
+
+    def test_nested_url_emphasis_does_not_hide_following_numbers(self):
+        for outer, inner in product(("*", "**", "_", "__", "~~"), repeat=2):
+            shared = outer + "参照 " + inner + "https://example.com/案内/入口" + inner + outer + " 料金120円"
+            result = run(shared, shared.replace("120円", "150円"))
+            self.assertEqual(texts(result["numbers"]["missing"]), ["120円"])
+            self.assertEqual(texts(result["numbers"]["added"]), ["150円"])
+            self.assertEqual(result["urls"], {"missing": [], "added": []})
+            gap = " " if "_" in inner else ""
+            before = outer + "参照 " + inner + "https://example.com/案内/入口" + inner + gap + "料金120円" + outer
+            result = run(before, before.replace("120円", "150円"))
+            self.assertEqual(texts(result["numbers"]["missing"]), ["120円"])
+            self.assertEqual(texts(result["numbers"]["added"]), ["150円"])
+            self.assertEqual(result["urls"], {"missing": [], "added": []})
+        for closing in ("*", "**"):
+            with self.subTest(closing=closing):
+                before = "***https://example.com/案内/入口" + closing + "料金120円***"
+                after = "***https://example.com/案内/入口" + closing + "料金150円***"
+                result = run(before, after)
+                self.assertEqual(texts(result["numbers"]["missing"]), ["120円"])
+                self.assertEqual(texts(result["numbers"]["added"]), ["150円"])
+                self.assertEqual(result["urls"], {"missing": [], "added": []})
 
 
 class UnmatchedTest(unittest.TestCase):

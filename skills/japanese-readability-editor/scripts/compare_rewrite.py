@@ -69,7 +69,9 @@ _SI_PREFIX = "ナノ|マイクロ|ミリ|センチ|キロ|メガ|ギガ|テラ"
 _KATAKANA_UNIT = "メートル|グラム|リットル|バイト|ビット|ヘルツ"
 _CURRENCY_UNIT = "ドル|ユーロ"
 _COUNTER_VARIANT = "ヶヵケカか箇"  # 「○か所」「○か月」の「か」の書き方
+# shortcut: 隣接する▲/△は負号とする。箇条書きとの区別が必要になったら文脈を解析する。
 NUMBER_RE = re.compile(
+    r"(?:[▲△]|(?<![\dA-Za-z.,*●○〇×・°)）」』】一-龥ァ-ヴー])[-−]|(?:午前|午後)(?=(?:0?\d|1[0-2])時(?!間)))?"
     r"\d+(?:[.,]\d+)*[万億兆]?"  # 3万円、1億2000万円(「1億」と「2000万円」に分かれる)の万・億・兆
     r"(?:\s?(?:%|[A-Za-z]+"
     r"|(?:ナノ|マイクロ|ミリ)秒"  # 「ミリ」だけで切れないよう、秒を伴う形を先に試す
@@ -136,7 +138,16 @@ def normalize(text: str) -> str:
 
 
 def number_key(text: str) -> str:
-    """表記が違うだけで同じ量になる数値を、同じ値にそろえる。「100パーセント」は「100%」、「3ヶ所」「7カ月」は「3か所」「7か月」。"""
+    """同じ量の符号・時刻・単位表記をそろえる。表示する原文は変えない。"""
+    if text.startswith(("▲", "△", "−")):
+        text = "-" + text[1:]
+    clock = re.fullmatch(r"(午前|午後)?(0?\d|1\d|2[0-3])時", text)
+    if clock:
+        period, hour = clock.groups()
+        hour = int(hour)
+        if period:
+            hour = hour % 12 + (12 if period == "午後" else 0)
+        return f"{hour}時"
     if text.endswith("パーセント"):
         return text[:-len("パーセント")] + "%"
     return COUNTER_VARIANT_RE.sub(r"か\1", text)
@@ -300,17 +311,76 @@ def collect_line_items(number: int, line: str, doc: Document, markdown: bool, an
         line = measure.IMAGE_RE.sub(" ", line)
         line = measure.LINK_RE.sub(split_link, line)
         line = measure.HTML_TAG_RE.sub(" ", line)
-    for match in measure.URL_RE.finditer(line):
+    # 非ASCIIパスの差はURLとして報告し、数値として重複検出しない。
+    # shortcut: 区切りのない後続文もURLパスとする。区別が必要ならURL構文を明示させる。
+    url_delimiters = r"\s<>`\"「」『』()\[\]{}。、，．！？：；（）［］｛｝〈〉《》【】〔〕…‥“”‘’|"
+    # ASCIIパス末尾から / まで戻らず、直後が非ASCIIのパスだけを延長する。
+    url_tail = "[^" + url_delimiters + "]"
+    url_pattern = "(?:" + measure.URL_RE.pattern + r")(?<=/)(?=[^\x00-\x7F])(?=" + url_tail + "*/)" + url_tail + "*"
+    url_re = re.compile(url_pattern + "|(?:" + measure.URL_RE.pattern + ")", measure.URL_RE.flags)
+    number_line = line
+    # shortcut: 記号が256個を超える行は強調を展開しない。大量の強調が必要なら字句解析へ置き換える。
+    if markdown and sum(line.count(char) for char in "*_~\\") <= 256:
+        # URLごとではなく強調全体を先に外し、同じ強調内の複数URLと前後の数値を残す。
+        emphasis = (r"(?<![\\*])(?P<escapes>(?:\\\\)*)(?P<marker>(?P<star>(?P<nested>\*{3})|\*+)|(?P<underscore>(?<!\w)_{1,3})|~~)"
+                    r"(?(star)(?!\*))(?(underscore)(?!_))(?=\S)(?P<body>(?:\\.|(?!(?(underscore)(?<!\w))(?P=marker))[^\\])*?)(?<!\\)(?P<end_escapes>(?:\\\\)*)(?<!\s)"
+                    r"(?(star)(?<!\*))(?(nested)\*{1,3}|(?P=marker))(?(underscore)(?![^\W_]))")
+        def unwrap_emphasis(match):
+            if any(start <= match.start() < end for start, end in url_spans):
+                return match.group(0)
+            body = match.group("body")
+            normalized_body = normalize(re.sub(r"\\([\\-])", r"\1", body))
+            # 記号数の上限256個と、時刻の前後4文字を取り込んでから記号を除く。
+            preceding = normalize(re.sub(r"\\([\\-])", r"\1", number_line[max(0, match.start() - 260):match.start()]))
+            following = normalize(re.sub(r"\\([\\-])", r"\1", number_line[match.end():match.end() + 260]))
+            clock_context = (re.sub(r"[*_~]", "", preceding)[-4:] +
+                             re.sub(r"[*_~]", "", normalized_body) +
+                             re.sub(r"[*_~]", "", following)[:4])
+            has_url = re.search(url_pattern, body, measure.URL_RE.flags)
+            if not (has_url or re.search(r"(?:午前|午後)\d+時(?!間)|\d+時間", clock_context) or (
+                preceding.endswith(("-", "−", "▲", "△")) and
+                NUMBER_RE.match(preceding + re.sub(r"[*_~]", "", normalized_body), len(preceding) - 1)
+            ) or (
+                number_line[max(0, match.start() - 1):match.start()] not in ("-", "−") and
+                (following.startswith(("-", "−")) or
+                 re.search(r"(?:^|\*{1,3})[-−▲△]\d", normalized_body))
+            )):
+                return match.group(0)
+            # 入れ子で共有する閉じ記号は、空白で切り離さない。
+            gap = " " if has_url and number_line[match.end():match.end() + 1] not in ("*", "_", "~") else ""
+            return match.group("escapes") + body + match.group("end_escapes") + gap
+
+        while True:
+            url_spans = [(m.start(), m.end()) for m in url_re.finditer(number_line)]
+            unwrapped = re.sub(emphasis, unwrap_emphasis, number_line)
+            if unwrapped == number_line:
+                break
+            number_line = unwrapped
+    for match in url_re.finditer(number_line):
         doc.urls.append(Item(number, match.group(0).rstrip(".,)")))
+    number_line = url_re.sub(" ", number_line)
     line = measure.URL_RE.sub(" ", line)
     if markdown:
-        line = measure.QUOTE_RE.sub("", line)
-        line = HEADING_MARK_RE.sub("", line)
-        line = measure.LIST_ITEM_RE.sub("", line)
+        for pattern in (measure.QUOTE_RE, HEADING_MARK_RE, measure.LIST_ITEM_RE):
+            line = pattern.sub("", line)
+            number_line = pattern.sub("", number_line)
+        number_line = re.sub(r"\\([\\-])", r"\1", number_line)
     line = normalize(line)
-    for m in NUMBER_RE.finditer(line):
+    number_line = normalize(number_line)
+    previous_end = -1
+    for m in NUMBER_RE.finditer(number_line):
         text = m.group(0).replace(" ", "")
-        doc.numbers.append(Item(number, text, number_key(text)))
+        # 単位付きや空白を挟む「9時 -17時」も、従来どおり範囲として扱う。
+        if text.startswith(("-", "−")) and previous_end >= 0 and (
+            m.start() == previous_end or number_line[previous_end:m.start()].isspace()
+        ):
+            text = text[1:]
+        previous_end = m.end()
+        key = number_key(text)
+        # 抽出されなかった無効な午前・午後を、有効な24時制と同値にしない。
+        if text.endswith("時") and number_line[max(0, m.start() - 2):m.start()] in ("午前", "午後"):
+            key = "invalid-clock:" + key
+        doc.numbers.append(Item(number, text, key))
     doc.roles += [Item(number, m.group(0)) for m in ROLE_RE.finditer(line)]
     for pattern in (ASCII_TERM_RE, KATAKANA_TERM_RE):
         doc.terms += [Item(number, m.group(0), analyzer.term_key(m.group(0))) for m in pattern.finditer(line)]
