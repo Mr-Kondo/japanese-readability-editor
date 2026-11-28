@@ -492,6 +492,7 @@ class SignedClockNumberTest(unittest.TestCase):
             for before in ("午後" + marker + "3時" + marker,
                            marker + "午後" + marker + "3時",
                            "午後" + marker + "3" + marker + "時",
+                           "午後3" + marker + "時" + marker,
                            marker + "午後3時" + marker):
                 with self.subTest(before=before):
                     for hour in ("3", "10", "03", "12", "0"):
