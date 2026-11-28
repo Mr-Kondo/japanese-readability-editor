@@ -322,16 +322,19 @@ def collect_line_items(number: int, line: str, doc: Document, markdown: bool, an
     if markdown:
         # URLごとではなく強調全体を先に外し、同じ強調内の複数URLと前後の数値を残す。
         emphasis = (r"(?<![\\*])(?P<escapes>(?:\\\\)*)(?P<marker>(?P<star>(?P<nested>\*{3})|\*+)|(?P<underscore>(?<!\w)_{1,3})|~~)"
-                    r"(?(star)(?!\*))(?(underscore)(?!_))(?=\S)(?P<body>(?:\\.|(?!(?(underscore)(?<!\w))(?P=marker)).)*?)(?<!\\)(?P<end_escapes>(?:\\\\)*)(?<!\s)"
+                    r"(?(star)(?!\*))(?(underscore)(?!_))(?=\S)(?P<body>(?:\\.|(?!(?(underscore)(?<!\w))(?P=marker))[^\\])*?)(?<!\\)(?P<end_escapes>(?:\\\\)*)(?<!\s)"
                     r"(?(star)(?<!\*))(?(nested)\*{1,3}|(?P=marker))(?(underscore)(?![^\W_]))")
         def unwrap_emphasis(match):
             if any(start <= match.start() < end for start, end in url_spans):
                 return match.group(0)
             body = match.group("body")
+            normalized_body = normalize(body)
+            following = normalize(number_line[match.end():match.end() + 2])
             if not (re.search(url_pattern, body, measure.URL_RE.flags) or (
                 number_line[max(0, match.start() - 1):match.start()] not in ("-", "−") and
-                (re.match(r"[-−]\d", normalize(number_line[match.end():match.end() + 2])) or
-                 re.search(r"(?:^|\*{1,3})[-−]\d", normalize(body)))
+                ((following.startswith(("-", "−")) and
+                  NUMBER_RE.match(normalized_body + following, len(normalized_body))) or
+                 re.search(r"(?:^|\*{1,3})[-−]\d", normalized_body))
             )):
                 return match.group(0)
             # 入れ子で共有する閉じ記号は、空白で切り離さない。

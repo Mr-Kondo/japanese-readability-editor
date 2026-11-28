@@ -33,7 +33,7 @@ The old runtime source SHA-256 is `1fb00e93da2d43365db007362d8ebce9b4fd54c8a020e
 The fixture SHA-256 is `336580d14c0bcb703fad5af29e302f0d53b78596b60176c920fc7d62b4f0d3bf`.
 The base commit is `460b8bd8245dd44d7a8e596645890c4887d00a2c`.
 Final candidate SHA-256:
-`e072b34cd2b065bea2242ef3b101071fa5371578479abf75665c9de5a7c454f6`.
+`8e31a1df2204755b1c849750960a5e839a896760b6a2f6d1c059687e3e86a276`.
 The fixture, 78-pair screen and 208-document screen were rerun against this candidate.
 
 ## Boundaries
@@ -124,6 +124,9 @@ The final URL narrowing and escaped-wrapper correction have retained failing tes
 Further Red tests cover nested emphasis and invalid-to-valid clock comparisons.
 The advisor's bold-label example has retained Red evidence before the emphasis correction.
 Escaped markers inside emphasis have a retained failing regression before correction too.
+The final review found ambiguous escape alternatives that timed out on an unclosed emphasis body.
+A subprocess test retained the five-second timeout before making the alternatives disjoint.
+Formatting-only identifier cases also retained a failure before reusing NUMBER_RE's prefix guard.
 Adjudication identifies the runtime hash. Pattern checks do not replace manual context judgments.
 
 ## Limits
@@ -159,6 +162,11 @@ Mixed ASCII/non-ASCII path segments that do not follow this boundary keep the ol
 Single non-ASCII path segments also retain the old mask; their numbers can raise numeric alarms.
 The cost of URL-attached-prose ambiguity has not been measured in real-world use.
 Comma-adjacent signed lists can lose a minus sign. So can emphasis after preceding numbers.
+Adjacent formatted runs remain a known limit, beyond the tested nested wrappers.
+For example, `**https://example.com/案内/入口***120円*` followed by a price edit has no numeric alarm.
+It instead reports the price as part of a changed URL. A direct probe reproduced this result.
+The main agent accepts this limitation rather than extend this change into general Markdown parsing.
+Separate the URL and following formatted amount with whitespace before using number comparison.
 Hyphens after hiragana can be read as signs, including ranges such as `3回ほど-5回ほど`.
 Optional Sudachi tests were skipped; the extraction evidence uses the regex analyzer.
 

@@ -330,6 +330,8 @@ class SignedClockNumberTest(unittest.TestCase):
         self.assertEqual(texts(result["urls"]["added"]), [after])
 
     def test_negative_signs_inside_markdown_emphasis_are_preserved(self):
+        for before, after in (("GPT-4", "**GPT**-4"), ("差額-120円", "**差額**-120円")):
+            self.assertEqual(run(before, after)["numbers"], {"missing": [], "added": []})
         for marker in ("*", "**", "_", "__", "~~"):
             label = marker + "差額：" + marker
             self.assertEqual(run("差額：-120円", label + "-120円")["numbers"], {"missing": [], "added": []})
@@ -417,6 +419,9 @@ class SignedClockNumberTest(unittest.TestCase):
         self.assertEqual(result["urls"], {"missing": [], "added": []})
 
     def test_extended_url_punctuation_and_escaped_emphasis(self):
+        code = (f"import sys; sys.path.insert(0, {str(SCRIPTS_DIR)!r}); import compare_rewrite as c; "
+                "c.parse_document('*' + r'\\a' * 40, 'input.md', True, c.RegexAnalyzer())")
+        subprocess.run([sys.executable, "-c", code], check=True, timeout=5, capture_output=True)
         before = r"*注記 \* https://example.com/案内/入口*料金120円"
         result = run(before, before.replace("120円", "150円"))
         self.assertEqual(texts(result["numbers"]["missing"]), ["120円"])
