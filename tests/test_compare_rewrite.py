@@ -255,7 +255,7 @@ class SignedClockNumberTest(unittest.TestCase):
         self.assertEqual(texts(result["added"]), ["5回"])
 
     def test_numbers_after_url_punctuation_are_not_hidden(self):
-        for punctuation in ("。", ")", "」", "！", "？", "：", "；", "）", "】", "…", "］", "｝", "〉", "》", "〕", "‥"):
+        for punctuation in ("。", ")", "」", "！", "？", "：", "；", "）", "】", "…", "］", "｝", "〉", "》", "〕", "‥", "]", "}"):
             with self.subTest(punctuation=punctuation):
                 self.assertEqual(numbers("https://example.com/午後3時/▲120" + punctuation + "開場は午後5時。"),
                                  ["午後5時"])
@@ -275,6 +275,8 @@ class SignedClockNumberTest(unittest.TestCase):
         self.assertEqual(numbers("090-****-5678 " * 100), ["090", "5678"] * 100)
         self.assertEqual(numbers(r"090-\*\*\*\*-5678"), ["090", "5678"])
         self.assertEqual(numbers("090-****-5678"), ["090", "5678"])
+        for prefix in ("No.", "識別"):
+            self.assertEqual(numbers(prefix + "****-5678と" + prefix + "****-1234"), ["5678", "1234"])
         for marker in ("●", "○", "〇", "×", "・"):
             with self.subTest(marker=marker):
                 self.assertEqual(numbers("090-" + marker * 4 + "-5678"), ["090", "5678"])
@@ -335,6 +337,8 @@ class SignedClockNumberTest(unittest.TestCase):
             self.assertEqual(run(before, after)["numbers"], {"missing": [], "added": []})
         for marker in ("*", "**", "_", "__", "~~"):
             label = marker + "差額：" + marker
+            self.assertEqual(run("差額：-120円", "差額：-" + marker + "120円" + marker)["numbers"],
+                             {"missing": [], "added": []})
             self.assertEqual(run("差額：-120円", label + "-120円")["numbers"], {"missing": [], "added": []})
             changed = run(label + "-120円", label + "120円")["numbers"]
             self.assertEqual(texts(changed["missing"]), ["-120円"])
@@ -423,6 +427,8 @@ class SignedClockNumberTest(unittest.TestCase):
         code = (f"import sys; sys.path.insert(0, {str(SCRIPTS_DIR)!r}); import compare_rewrite as c; "
                 "c.parse_document('*' + r'\\a' * 40, 'input.md', True, c.RegexAnalyzer()); "
                 "n = 256000; c.parse_document('*' * n + 'a' + '*' * (n - 1) + 'b' * n, "
+                "'input.md', True, c.RegexAnalyzer()); "
+                "c.parse_document(''.join('*' * k + 'a' for k in range(1600, 0, -1)), "
                 "'input.md', True, c.RegexAnalyzer())")
         subprocess.run([sys.executable, "-c", code], check=True, timeout=5, capture_output=True)
         before = r"*注記 \* https://example.com/案内/入口*料金120円"

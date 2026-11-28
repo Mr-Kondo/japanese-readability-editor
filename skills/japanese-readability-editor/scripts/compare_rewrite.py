@@ -313,25 +313,30 @@ def collect_line_items(number: int, line: str, doc: Document, markdown: bool, an
         line = measure.HTML_TAG_RE.sub(" ", line)
     # 非ASCIIパスの差はURLとして報告し、数値として重複検出しない。
     # shortcut: 区切りのない後続文もURLパスとする。区別が必要ならURL構文を明示させる。
-    url_delimiters = r"\s<>`\"「」『』()。、，．！？：；（）［］｛｝〈〉《》【】〔〕…‥“”‘’|"
+    url_delimiters = r"\s<>`\"「」『』()\[\]{}。、，．！？：；（）［］｛｝〈〉《》【】〔〕…‥“”‘’|"
     # ASCIIパス末尾から / まで戻らず、直後が非ASCIIのパスだけを延長する。
     url_tail = "[^" + url_delimiters + "]"
     url_pattern = "(?:" + measure.URL_RE.pattern + r")(?<=/)(?=[^\x00-\x7F])(?=" + url_tail + "*/)" + url_tail + "*"
     url_re = re.compile(url_pattern + "|(?:" + measure.URL_RE.pattern + ")", measure.URL_RE.flags)
     number_line = line
-    if markdown:
+    # shortcut: 記号が256個を超える行は強調を展開しない。大量の強調が必要なら字句解析へ置き換える。
+    if markdown and sum(line.count(char) for char in "*_~\\") <= 256:
         # URLごとではなく強調全体を先に外し、同じ強調内の複数URLと前後の数値を残す。
-        # 星の列はまとめて読み、長い閉じ記号を各文字で照合し直さない。
         emphasis = (r"(?<![\\*])(?P<escapes>(?:\\\\)*)(?P<marker>(?P<star>(?P<nested>\*{3})|\*+)|(?P<underscore>(?<!\w)_{1,3})|~~)"
-                    r"(?(star)(?!\*))(?(underscore)(?!_))(?=\S)(?P<body>(?:\\.|(?!(?(underscore)(?<!\w))(?P=marker))(?:\*+(?!\*)|[^\\*]))*?)(?<!\\)(?P<end_escapes>(?:\\\\)*)(?<!\s)"
+                    r"(?(star)(?!\*))(?(underscore)(?!_))(?=\S)(?P<body>(?:\\.|(?!(?(underscore)(?<!\w))(?P=marker))[^\\])*?)(?<!\\)(?P<end_escapes>(?:\\\\)*)(?<!\s)"
                     r"(?(star)(?<!\*))(?(nested)\*{1,3}|(?P=marker))(?(underscore)(?![^\W_]))")
         def unwrap_emphasis(match):
             if any(start <= match.start() < end for start, end in url_spans):
                 return match.group(0)
             body = match.group("body")
             normalized_body = normalize(body)
+            preceding = normalize(number_line[max(0, match.start() - 2):match.start()])
             following = normalize(number_line[match.end():match.end() + 2])
-            if not (re.search(url_pattern, body, measure.URL_RE.flags) or (
+            has_url = re.search(url_pattern, body, measure.URL_RE.flags)
+            if not (has_url or (
+                preceding.endswith(("-", "−")) and
+                NUMBER_RE.match(preceding + normalized_body, len(preceding) - 1)
+            ) or (
                 number_line[max(0, match.start() - 1):match.start()] not in ("-", "−") and
                 ((following.startswith(("-", "−")) and
                   NUMBER_RE.match(normalized_body + following, len(normalized_body))) or
@@ -339,7 +344,7 @@ def collect_line_items(number: int, line: str, doc: Document, markdown: bool, an
             )):
                 return match.group(0)
             # 入れ子で共有する閉じ記号は、空白で切り離さない。
-            gap = "" if number_line[match.end():match.end() + 1] in ("*", "_", "~") else " "
+            gap = " " if has_url and number_line[match.end():match.end() + 1] not in ("*", "_", "~") else ""
             return match.group("escapes") + body + match.group("end_escapes") + gap
 
         while True:
