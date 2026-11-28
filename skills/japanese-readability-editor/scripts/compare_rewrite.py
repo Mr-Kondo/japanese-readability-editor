@@ -338,8 +338,7 @@ def collect_line_items(number: int, line: str, doc: Document, markdown: bool, an
                 NUMBER_RE.match(preceding + normalized_body, len(preceding) - 1)
             ) or (
                 number_line[max(0, match.start() - 1):match.start()] not in ("-", "−") and
-                ((following.startswith(("-", "−")) and
-                  NUMBER_RE.match(normalized_body + following, len(normalized_body))) or
+                (following.startswith(("-", "−")) or
                  re.search(r"(?:^|\*{1,3})[-−▲△]\d", normalized_body))
             )):
                 return match.group(0)

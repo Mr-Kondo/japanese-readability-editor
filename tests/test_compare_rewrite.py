@@ -333,7 +333,9 @@ class SignedClockNumberTest(unittest.TestCase):
 
     def test_negative_signs_inside_markdown_emphasis_are_preserved(self):
         for before, after in (("GPT-4", "**GPT**-4"), ("差額-120円", "**差額**-120円"),
-                              ("GPT-4", "GPT**-4**"), ("差額-120円", "差額**-120円**")):
+                              ("GPT-4", "GPT**-4**"), ("差額-120円", "差額**-120円**"),
+                              ("GPT-4", "_GPT_-4"), ("GPT-4", "__GPT__-4"),
+                              ("GPT-4", "~~GPT~~-4")):
             self.assertEqual(run(before, after)["numbers"], {"missing": [], "added": []})
         for marker in ("*", "**", "_", "__", "~~"):
             label = marker + "差額：" + marker
