@@ -34,7 +34,7 @@ The old runtime source SHA-256 is `1fb00e93da2d43365db007362d8ebce9b4fd54c8a020e
 The fixture SHA-256 is `336580d14c0bcb703fad5af29e302f0d53b78596b60176c920fc7d62b4f0d3bf`.
 The base commit is `460b8bd8245dd44d7a8e596645890c4887d00a2c`.
 Final candidate SHA-256:
-`234d34877238094598482690669e845f901c6300ee7c8699db9d340de6ebd53d`.
+`2cf0eced3c13c0ed3f90901f478cf117e9efba996e2cab08df153ca2f4a42e6a`.
 The fixture, 78-pair screen and 208-document screen were rerun against this candidate.
 
 ## Boundaries
@@ -139,6 +139,8 @@ They provide no independent held-out estimate of accuracy.
 The existing-pair screen is historical model output, not live user evidence.
 They do not measure real-world frequency, generalization or reader benefit.
 Separated qualifiers and triangle signs remain outside this change.
+Spaces between an hour and its unit (`午後3 時`) also remain outside qualified-clock handling.
+They can cause missed AM/PM changes and formatting-only alarms.
 An adjacent triangle used as a bullet can still be interpreted as a negative sign.
 Inherited qualifiers (`午後1時から5時`) are not propagated to later hours.
 Word-form negatives (`マイナス3.2%`) are not equated with triangle signs.

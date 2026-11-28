@@ -488,6 +488,15 @@ class SignedClockNumberTest(unittest.TestCase):
         self.assertEqual(texts(result["urls"]["added"]), [after[2:]])
 
     def test_clock_emphasis_keeps_qualifiers(self):
+        for prefix_marker, unit_marker in product(("", "*", "**", "~~"), repeat=2):
+            for hour in ("3", "10", "03", "12", "0"):
+                with self.subTest(prefix_marker=prefix_marker, unit_marker=unit_marker, hour=hour):
+                    before = prefix_marker + "午後" + prefix_marker + hour + unit_marker + "時" + unit_marker
+                    self.assertEqual(run(before, "午後" + hour + "時")["numbers"],
+                                     {"missing": [], "added": []})
+                    changed = run(before, before.replace("午後", "午前"))["numbers"]
+                    self.assertTrue(changed["missing"])
+                    self.assertTrue(changed["added"])
         for template in ("**午後*3時***", "*午後**3時***", "~~午後*3時*~~",
                          "__午後*3時*__", "_午後**3時**_", "**午後3*時***"):
             for hour in ("3", "10", "03", "12", "0"):
