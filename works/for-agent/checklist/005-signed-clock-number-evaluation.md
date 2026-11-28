@@ -1,6 +1,6 @@
-Completed: implementation, frozen comparisons and initial full tests pass.
-Next: complete independent reviews, release v0.25.2, update this Mac and clean up.
-Open: publication and delivery verification remain pending.
+Completed: implementation, frozen comparisons, isolated audit and full tests pass.
+Next: finish final reviews and CI, release v0.25.2 and update this Mac.
+Open: delivery and cleanup remain pending; the app protects the audit workspace as this chat's primary checkout.
 
 # Signed and Clock Number Evaluation Implementation Plan
 
@@ -80,7 +80,8 @@ Supplementary Red tests preserve unrecognized-counter and spaced ranges without 
 The frozen equivalent-expression group remains unchanged.
 
 Review resolution: protecting non-ASCII URL paths extends the old ASCII-only URL tokens.
-Record the complete extended token in existing URL fields; retain old term and role masking.
+Extend only a greedy ASCII URL match ending in `/` immediately before a non-ASCII path.
+Record that extended token in existing URL fields; retain old term and role masking.
 This intentional scope extension prevents duplicate numeric alarms within protected URLs.
 Undelimited prose attached to a URL can hide a following number; this remains a lexical limit.
 Markdown emphasis and table boundaries must preserve following numeric comparisons.
@@ -135,12 +136,14 @@ The grep role's scope map must be incorporated before tests are finalized.
 
 - [x] Update guidance and results after the adoption decision. Reuse the existing skill structure.
 - [x] Record which surveyed skill patterns were retained and why.
-- [ ] Format Markdown with Prettier. Run markdownlint-cli2, then textlint with the existing preset.
-- [ ] Inspect fixes and run raw `git diff --check`.
-- [ ] Have audit verify the integrated snapshot in isolation. Include only explicit untracked inputs.
+- [x] Format Markdown with Prettier. Run markdownlint-cli2, then textlint with the existing preset.
+- [x] Inspect fixes and run raw `git diff --check`.
+- [x] Have audit verify the integrated snapshot in isolation. Include only explicit untracked inputs.
 - [ ] Remove audit-owned temporary artifacts after verification.
+      The app rejects archiving its primary checkout. Retain the audit worktree; do not bypass that protection.
 - [ ] Request advisor on the final integrated diff with no tools. Resolve material findings and recheck changed behavior.
-- [ ] Prepare the PR with validation and limits. Check authorization before publication or merge.
+- [x] Prepare the PR with validation and limits. Check authorization before publication or merge.
+      PR #231; the user's instruction to finish authorizes merge and delivery.
 - [ ] If raising a version, update applicable Mac installs with the supported updater.
 - [ ] Retain replaced-copy backups. Verify installed content against the checked source.
 - [ ] Before closing Issue #219, recheck every acceptance condition and applicable delivery step. Leave unverified items unchecked.
@@ -148,6 +151,20 @@ The grep role's scope map must be incorporated before tests are finalized.
 - [ ] Remove owned worktrees. Report retained artifacts and their reasons.
 
 ## Work Log
+
+### Final pre-merge evidence
+
+- Final runtime SHA-256: `fecc1e123ab3ad5bd5be705e28fb564e74784a9e5a3a764cf04909872ddd5df3`.
+- Focused comparison: 77 tests, four optional-analyzer skips, no failures.
+- Clean staged source: 979 tests, 13 optional-analyzer skips, no failures.
+- Original checkout: 981 tests, 13 skips. Two additional pre-existing user tests are excluded from the PR.
+- Frozen fixture: 58 expected results; historical rewrite screen: 78 pairs, unchanged numeric and URL alarms.
+- Frozen extraction screen: 208 documents, 29 scoped changes (19 negative values, 10 clocks), none unexplained.
+- Reuse the existing skill's scripts/references/VERSION layout, packaging and documented manual update procedure.
+  Do not add installer abstractions: the project deliberately removed the old installer (ADR).
+- Isolated audit confirms the runtime hash, whitespace checks and 977-test result.
+  Its conditional suggestion about negative clock padding is outside valid clock-hour semantics.
+- This is a pre-merge checklist snapshot. Record post-merge release, Mac verification and cleanup on Issue #219.
 
 ### 2026-11-29: Investigation and Approval Draft
 

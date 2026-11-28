@@ -313,10 +313,11 @@ def collect_line_items(number: int, line: str, doc: Document, markdown: bool, an
         line = measure.HTML_TAG_RE.sub(" ", line)
     # 非ASCIIパスの差はURLとして報告し、数値として重複検出しない。
     # shortcut: 区切りのない後続文もURLパスとする。区別が必要ならURL構文を明示させる。
-    url_delimiters = r"\s<>`\"「」『』()。、！？：；（）［］｛｝〈〉《》【】〔〕…‥|"
-    url_pattern = "(?:" + measure.URL_RE.pattern + r")(?<=/)[^" + url_delimiters + "]*"
+    url_delimiters = r"\s<>`\"「」『』()。、，．！？：；（）［］｛｝〈〉《》【】〔〕…‥“”‘’|"
+    # ASCIIパス末尾から / まで戻らず、直後が非ASCIIのパスだけを延長する。
+    url_pattern = "(?:" + measure.URL_RE.pattern + r")(?<=/)(?=[^\x00-\x7F]|$)[^" + url_delimiters + "]*"
     # 末尾の ? でパスを最短一致にし、最初の強調の閉じ記号までを URL とする。
-    wrapped_url = (r"(?P<emphasis>\*{1,3}|(?P<underscore>_{1,3})|~~)(?P<wrapped>" + url_pattern +
+    wrapped_url = (r"(?<!\\)(?P<emphasis>\*{1,3}|(?P<underscore>_{1,3})|~~)(?P<wrapped>" + url_pattern +
                    r"?)(?P=emphasis)(?(underscore)(?!\w))|") if markdown else ""
     url_re = re.compile(wrapped_url + url_pattern + "|(?:" + measure.URL_RE.pattern + ")", measure.URL_RE.flags)
     for match in url_re.finditer(line):

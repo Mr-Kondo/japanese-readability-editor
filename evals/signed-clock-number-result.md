@@ -29,7 +29,7 @@ The old runtime source SHA-256 is `1fb00e93da2d43365db007362d8ebce9b4fd54c8a020e
 The fixture SHA-256 is `336580d14c0bcb703fad5af29e302f0d53b78596b60176c920fc7d62b4f0d3bf`.
 The base commit is `460b8bd8245dd44d7a8e596645890c4887d00a2c`.
 Final candidate SHA-256:
-`7668e0d1e0518270980b5ee49ae3182a584965c2bb3149325d80c691927c5c83`.
+`fecc1e123ab3ad5bd5be705e28fb564e74784a9e5a3a764cf04909872ddd5df3`.
 The fixture, 78-pair screen and 208-document screen were rerun against this candidate.
 
 ## Boundaries
@@ -53,7 +53,7 @@ The failures include missing sign/period changes and false alarms on equivalent 
 Red logs, frozen source, hashes and review responses are private under `feedback/issue-219/`.
 Planning and Red-test reviews preceded the runtime change.
 Three supplementary methods were added after the 63-test frozen Red run.
-Audit follow-ups added nine more methods; the final comparison suite has 75 tests.
+Audit follow-ups added eleven more methods; the final comparison suite has 77 tests.
 Implementation and effect reviews follow validation.
 
 Before candidate execution, 78 existing OPQ3 rewrite pairs were frozen as a regression screen.
@@ -78,7 +78,9 @@ The ratio of changed items does not estimate a real-world false-alarm rate.
 
 The first candidate exposed a protected-URL failure for non-ASCII paths.
 The fix masks extended URL paths only for number extraction.
-It records the complete extended path in the existing URL-report fields.
+It extends only ASCII matches ending in `/` immediately before non-ASCII path text.
+ASCII paths followed by Japanese prose retain their prior URL boundary.
+The complete extended path is recorded in the existing URL-report fields.
 Thus `https://example.com/第3版` to `https://example.com/第4版` raises a URL-change alarm.
 The failing test for that URL report was retained before the correction.
 Term and role extraction retain their old URL masking.
@@ -92,6 +94,9 @@ Matched asterisk emphasis around negative numbers retains the sign and identifie
 A further failing test pinned the boundary between URLs and subsequent prose numbers.
 The audit added full-width exclamation marks, question marks, colons and semicolons to this check.
 Both failures were retained before correction; the final focused tests pass.
+The table above measures only numeric alarms; changing protected paths can still raise a URL alarm.
+The final URL narrowing and escaped-wrapper correction have retained failing tests.
+Adjudication identifies the runtime hash; its pattern checks do not replace the manual context judgments.
 
 ## Limits
 
@@ -114,13 +119,15 @@ This remains a lexical comparison aid; it does not prove that the complete text 
 Bare clock hours are unqualified morning values for equality: `3時` equals `午前3時`.
 Adding `午前` to a bare hour therefore produces no alarm, even if it changes the intended meaning.
 Adding `午後` to `3時` therefore raises an alarm, even if the writer intended clarification.
-A bare non-ASCII URL path ends at whitespace or the enumerated punctuation delimiters.
+A recognized non-ASCII URL path ends at whitespace or the enumerated punctuation delimiters.
 Unpunctuated prose attached to that URL is ambiguous and is masked as part of the path.
 Editing that attached prose can therefore also raise a URL-change alarm on an unchanged URL.
 For example, `https://example.com/で午後5時に配信` hides the trailing clock.
 Separate prose from a URL with whitespace or punctuation before relying on number comparison.
 This local path-mask extension is an explicit compatibility limit, not complete URL parsing.
-Unlisted punctuation, including curly quotes and full-width comma or period, can remain inside the path.
+Curly quotes and full-width comma or period delimit the extended path.
+Mixed ASCII/non-ASCII path segments that do not follow this boundary keep the old ASCII-only mask.
+The cost of URL-attached-prose ambiguity has not been measured in real-world use.
 Optional Sudachi tests were skipped; the extraction evidence uses the regex analyzer.
 
 ## References

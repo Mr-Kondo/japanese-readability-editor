@@ -265,14 +265,14 @@ class SignedClockNumberTest(unittest.TestCase):
         self.assertEqual(numbers("090-****-5678"), ["090", "5678"])
 
     def test_bare_iri_tokens_end_at_a_delimiter(self):
-        for path in ("a午後3時", "で午後5時に配信", "docsを参照"):
+        for path in ("で午後5時に配信", "案内を参照"):
             with self.subTest(path=path):
                 self.assertEqual(numbers("https://example.com/" + path), [])
         self.assertEqual(numbers("https://example.com/。開場は午後5時"), ["午後5時"])
         before, after = "https://example.com/docsを参照", "https://example.com/docsをご覧ください"
         result = run(before, after)["urls"]
-        self.assertEqual(texts(result["missing"]), [before])
-        self.assertEqual(texts(result["added"]), [after])
+        self.assertEqual(result, {"missing": [], "added": []})
+        self.assertEqual(numbers("https://example.com/a午後3時"), ["午後3時"])
 
     def test_non_ascii_url_changes_are_reported_as_urls(self):
         before, after = "https://example.com/第3版", "https://example.com/第4版"
@@ -297,7 +297,7 @@ class SignedClockNumberTest(unittest.TestCase):
                 self.assertEqual(result["urls"], {"missing": [], "added": []})
 
     def test_non_ascii_url_paths_keep_internal_markdown_characters(self):
-        for path in ("案内_続き", "a_第", "案内*続き", "案内~続き"):
+        for path in ("案内_続き", "案内a_第", "案内*続き", "案内~続き"):
             for marker in ("", "**", "_"):
                 with self.subTest(path=path, marker=marker):
                     before = "https://example.com/" + path + "3版"
@@ -329,6 +329,22 @@ class SignedClockNumberTest(unittest.TestCase):
                               ("3人 -5人", "3人～5人")):
             with self.subTest(before=before):
                 self.assertEqual(run(before, after)["numbers"], {"missing": [], "added": []})
+
+    def test_ascii_url_paths_do_not_swallow_attached_prose(self):
+        result = run("https://example.com/docsに3件", "https://example.com/docsに4件")
+        self.assertEqual(texts(result["numbers"]["missing"]), ["3件"])
+        self.assertEqual(texts(result["numbers"]["added"]), ["4件"])
+        self.assertEqual(result["urls"], {"missing": [], "added": []})
+
+    def test_extended_url_punctuation_and_escaped_emphasis(self):
+        for delimiter in ("，", "．", "“", "”", "‘", "’"):
+            with self.subTest(delimiter=delimiter):
+                self.assertEqual(numbers("https://example.com/案内" + delimiter + "3件"), ["3件"])
+        before, after = r"\*https://example.com/案内*第3版", r"\*https://example.com/案内*第4版"
+        result = run(before, after)
+        self.assertEqual(result["numbers"], {"missing": [], "added": []})
+        self.assertEqual(texts(result["urls"]["missing"]), [before[2:]])
+        self.assertEqual(texts(result["urls"]["added"]), [after[2:]])
 
 
 class UnmatchedTest(unittest.TestCase):
