@@ -181,6 +181,8 @@ It instead reports the price as part of a changed URL. A direct probe reproduced
 The main agent accepts this limitation rather than extend this change into general Markdown parsing.
 Separate the URL and following formatted amount with whitespace before using number comparison.
 Hyphens after hiragana can be read as signs, including ranges such as `3回ほど-5回ほど`.
+Repeated hyphens and underscore-adjacent values are also ambiguous (`3--5`, `item_-5`).
+Their hyphens can be interpreted as negative signs, causing formatting-only alarms.
 Optional Sudachi tests were skipped; the extraction evidence uses the regex analyzer.
 
 ## References
