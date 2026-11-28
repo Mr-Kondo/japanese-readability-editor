@@ -321,8 +321,9 @@ def collect_line_items(number: int, line: str, doc: Document, markdown: bool, an
     number_line = line
     if markdown:
         # URLごとではなく強調全体を先に外し、同じ強調内の複数URLと前後の数値を残す。
+        # 星の列はまとめて読み、長い閉じ記号を各文字で照合し直さない。
         emphasis = (r"(?<![\\*])(?P<escapes>(?:\\\\)*)(?P<marker>(?P<star>(?P<nested>\*{3})|\*+)|(?P<underscore>(?<!\w)_{1,3})|~~)"
-                    r"(?(star)(?!\*))(?(underscore)(?!_))(?=\S)(?P<body>(?:\\.|(?!(?(underscore)(?<!\w))(?P=marker))[^\\])*?)(?<!\\)(?P<end_escapes>(?:\\\\)*)(?<!\s)"
+                    r"(?(star)(?!\*))(?(underscore)(?!_))(?=\S)(?P<body>(?:\\.|(?!(?(underscore)(?<!\w))(?P=marker))(?:\*+(?!\*)|[^\\*]))*?)(?<!\\)(?P<end_escapes>(?:\\\\)*)(?<!\s)"
                     r"(?(star)(?<!\*))(?(nested)\*{1,3}|(?P=marker))(?(underscore)(?![^\W_]))")
         def unwrap_emphasis(match):
             if any(start <= match.start() < end for start, end in url_spans):

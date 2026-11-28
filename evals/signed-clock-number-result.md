@@ -20,6 +20,7 @@ The fixture is `tests/fixtures/signed-clock-numbers.json`.
 | Equivalent expressions |    20 | 10 false alarms                    | Zero false alarms; all 20 exact |
 | Legacy controls        |    24 | Zero alarms                        | Zero alarms; all 24 exact       |
 
+These implementer-authored cases were reused while adjusting the implementation; they are not held out.
 The 14 exact results concern these authored contexts, not all adjacent minus signs.
 Kanji/katakana labels can still hide a lost minus; for example, `前年比-3.2%` to `前年比3.2%`.
 The 24 controls preserve prior behavior, including known misses on separated or invalid qualifiers.
@@ -33,7 +34,7 @@ The old runtime source SHA-256 is `1fb00e93da2d43365db007362d8ebce9b4fd54c8a020e
 The fixture SHA-256 is `336580d14c0bcb703fad5af29e302f0d53b78596b60176c920fc7d62b4f0d3bf`.
 The base commit is `460b8bd8245dd44d7a8e596645890c4887d00a2c`.
 Final candidate SHA-256:
-`dd2fb9357bbcbb7f0e573e7a0f8f7ffb857e1ccba2f01fec44606043bc6d74ad`.
+`b9d78eeb955fdf4edcf3facc64a2590f9313b38effe19442da3dd5f524972bb7`.
 The fixture, 78-pair screen and 208-document screen were rerun against this candidate.
 
 ## Boundaries

@@ -421,7 +421,9 @@ class SignedClockNumberTest(unittest.TestCase):
 
     def test_extended_url_punctuation_and_escaped_emphasis(self):
         code = (f"import sys; sys.path.insert(0, {str(SCRIPTS_DIR)!r}); import compare_rewrite as c; "
-                "c.parse_document('*' + r'\\a' * 40, 'input.md', True, c.RegexAnalyzer())")
+                "c.parse_document('*' + r'\\a' * 40, 'input.md', True, c.RegexAnalyzer()); "
+                "n = 256000; c.parse_document('*' * n + 'a' + '*' * (n - 1) + 'b' * n, "
+                "'input.md', True, c.RegexAnalyzer())")
         subprocess.run([sys.executable, "-c", code], check=True, timeout=5, capture_output=True)
         before = r"*注記 \* https://example.com/案内/入口*料金120円"
         result = run(before, before.replace("120円", "150円"))
