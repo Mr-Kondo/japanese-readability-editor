@@ -20,7 +20,8 @@ Review policy is `both`, from `works/README.md`. Overview and detail go to diffe
 | tests and implementation | Haiku 5.5 sub-agent | Red tests, the edit, full test run |
 | audit / advisor | Haiku 5.5 / Opus 5.5 | Diff and tests in a throwaway worktree; final integrated diff |
 
-- [ ] User approves this checklist, boundaries, and models before implementation.
+- [x] User approves this checklist, boundaries, and models before implementation.
+      Approval: 2026-11-29, 「承認して進める」.
 
 ## Boundaries
 
@@ -41,17 +42,17 @@ Review policy is `both`, from `works/README.md`. Overview and detail go to diffe
 ## Task 1: Check, plan review and Red
 
 - [x] Probe the current sources for `Cc`, `Cn`, `Co`, `Cs` and `Cf`/`Zl`/`Zp`: only `extract_html_text.py:35` (U+3040, U+FF00, U+FFEF) is hit. No false positives expected from the widened scan.
-- [ ] Plan review in both modes (assignment recorded).
-- [ ] Red 1: the widened scan test fails on the current source, naming `extract_html_text.py:35` for U+3040, U+FF00 and U+FFEF only.
-- [ ] Red 2: the `WIDE` set test passes before the edit (it pins existing behavior).
-- [ ] Red 3: self-check tests for the new detections (U+0001, U+000C, U+3040, U+FFEF detected; tab and newline not) pass against the new `find_invisible`.
-- [ ] Test review in both modes; re-confirm Red if tests change.
+- [x] Plan review in both modes (assignment recorded).
+- [x] Red 1: the widened scan test fails on the current source, naming `extract_html_text.py:35` for U+3040, U+FF00 and U+FFEF only.
+- [x] Red 2: the `WIDE` set test passes before the edit (it pins existing behavior).
+- [x] Red 3: self-check tests for the new detections (U+0001, U+000C, U+3040, U+FFEF detected; tab and newline not) pass against the new `find_invisible`.
+- [x] Test review in both modes; re-confirm Red if tests change.
 
 ## Task 2: Implement
 
-- [ ] Edit line 35; the scan test and the set test pass.
-- [ ] `python3 tools/validate_skill.py` and `python3 tools/check_all.py` pass.
-- [ ] `python3 -m unittest discover -s tests` passes (move the worktree out of the temp folder if the two `test_input_guard` tests fail there).
+- [x] Edit line 35; the scan test and the set test pass.
+- [x] `python3 tools/validate_skill.py` and `python3 tools/check_all.py` pass.
+- [x] `python3 -m unittest discover -s tests` passes (move the worktree out of the temp folder if the two `test_input_guard` tests fail there). Result: 1003 run, 990 passed, 0 failed, 13 skipped.
 
 ## Task 3: Review, release, close
 
@@ -64,5 +65,9 @@ Review policy is `both`, from `works/README.md`. Overview and detail go to diffe
 ## Work Log
 
 (newest first)
+
+- 2026-11-29 Implementation. `apply_edit.py` (Git-ignored, in `feedback/issue-235/`) rewrote the `WIDE` pattern to `[\u3040-\u30ff\u3400-\u9fff\uff00-\uffef\u3000-\u303f]`; the set test (28144 code points, both ends, six outside points) passes before and after, and the scan test now passes. `tools/extract_html_text.py` has no Cf, Zl, Zp, Cn or Cc characters left. `check_all.py`: 1003 run, 990 passed, 0 failed, 13 skipped.
+
+- 2026-11-29 Plan and test review (combined, before implementation). Draw: overview = Codex, detail = Antigravity (`gemini-4-hydrogen-medium`). Both approved with no findings. Codex worked from the supplied material only (no independent run); Antigravity re-derived 28144 and the six outside points, and noted that Issue #235's checkboxes must be updated after implementation. Red: only `ToolsSourceTest` fails, naming `extract_html_text.py:35` for U+3040, U+FF00, U+FFEF; the `WIDE` set test, the `evals/` scan and the new self-checks pass.
 
 - 2026-11-29 Issue #235 created with seven checkbox conditions. Probe of `**/*.py` under the skill, `tools/`, `evals/` and `tests/` for `Cc` (except tab), `Cn`, `Co`, `Cs`, `Cf`, `Zl`, `Zp`: 3 hits, all `Cn` at `tools/extract_html_text.py:35`.

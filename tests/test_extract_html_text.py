@@ -89,5 +89,22 @@ class ExtractHtmlTextTest(unittest.TestCase):
         self.assertEqual(code, 2)
 
 
+class WideSetTest(unittest.TestCase):
+    """WIDE(かな・漢字・全角記号)の文字集合を固定する。範囲の端を escape 表記に直しても変わらない。"""
+
+    def test_both_ends_of_each_range_match(self):
+        for start, end in [(0x3040, 0x30FF), (0x3400, 0x9FFF), (0xFF00, 0xFFEF), (0x3000, 0x303F)]:
+            self.assertTrue(extract.WIDE.match(chr(start)), f"U+{start:04X}")
+            self.assertTrue(extract.WIDE.match(chr(end)), f"U+{end:04X}")
+
+    def test_the_code_point_just_outside_each_range_does_not_match(self):
+        for cp in (0x2FFF, 0x3100, 0x33FF, 0xA000, 0xFEFF, 0xFFF0):
+            self.assertIsNone(extract.WIDE.match(chr(cp)), f"U+{cp:04X}")
+
+    def test_the_whole_set_has_the_same_size(self):
+        """U+0000..U+FFFF のうち一致する数。256(U+3000..U+30FF) + 27648(U+3400..U+9FFF) + 240(U+FF00..U+FFEF)。"""
+        self.assertEqual(28144, sum(1 for cp in range(0x10000) if extract.WIDE.match(chr(cp))))
+
+
 if __name__ == "__main__":
     unittest.main()

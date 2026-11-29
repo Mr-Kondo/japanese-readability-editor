@@ -32,7 +32,7 @@ BLOCKS = {"p", "li", "h1", "h2", "h3", "h4", "h5", "h6", "pre", "td", "th", "dt"
 SKIPPED = {"script", "style", "nav", "svg", "button", "noscript", "template"}
 VOID = {"br", "img", "hr", "meta", "link", "input", "wbr", "col", "area", "base", "source", "track", "embed"}
 EMPHASIS = {"sesame_dot": "傍点", "underline_solid": "傍線"}
-WIDE = re.compile(r"[぀-ヿ㐀-鿿＀-￯　-〿]")  # かな・漢字・全角記号
+WIDE = re.compile(r"[\u3040-\u30ff\u3400-\u9fff\uff00-\uffef\u3000-\u303f]")  # かな・漢字・全角記号
 
 
 def parse_selector(selector: str) -> dict:
