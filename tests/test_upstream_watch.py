@@ -273,6 +273,15 @@ class CleanTest(unittest.TestCase):
     def test_long_text_is_truncated(self):
         self.assertEqual(len(watch.clean("あ" * 500, 50)), 51)
 
+    def test_the_neutralized_character_set_is_pinned(self):
+        neutralized = list(range(0x00, 0x20)) + list(range(0x7F, 0xA0)) + list(range(0x2028, 0x202F)) + list(range(0x2066, 0x206A))
+        for cp in neutralized:
+            with self.subTest(cp=hex(cp)):
+                self.assertEqual(watch.clean(chr(cp)), "?")
+        for cp in (0x2027, 0x202F, 0x2065, 0x206A):
+            with self.subTest(cp=hex(cp)):
+                self.assertEqual(watch.clean(chr(cp)), chr(cp))
+
 
 class NotifyTest(unittest.TestCase):
     class FakeGh:
