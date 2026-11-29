@@ -29,7 +29,7 @@ Review policy is `both`, from `works/README.md`. Overview and detail go to diffe
 - `WIDE` today is four ranges: U+3040..U+30FF, U+3400..U+9FFF, U+FF00..U+FFEF, U+3000..U+303F. U+3040, U+FF00 and U+FFEF are unassigned (category Cn) and are written literally. Write the pattern as `r"[\u3040-\u30ff\u3400-\u9fff\uff00-\uffef\u3000-\u303f]"` (the `re` module reads `\uXXXX` in a raw string). Keep the order and the trailing comment.
 - Pin the set in the test: the match count over U+0000..U+FFFF is 28144 (256 + 27648 + 240), both ends of each range match, and the code point just outside each range does not (U+2FFF, U+3100, U+33FF, U+A000, U+FEFF, U+FFF0). The set test must pass before the edit (it pins existing behavior).
 - Scan roots: the distributed skill, `tools/`, and `evals/` (all `**/*.py`, skipping `__pycache__`). `tests/` is not scanned: it holds BOM and control characters as input data.
-- Flagged: categories `Cf`, `Zl`, `Zp`, `Cn`, and `Cc` except tab (U+0009) and newline (U+000A); also U+200B..U+200D, U+2060, U+FEFF. The allowlist of characters stays empty; the only exceptions are tab and newline, and the test records them as a named constant.
+- Flagged: categories `Cf`, `Zl`, `Zp`, `Cn`, and `Cc` except tab (U+0009) and newline (U+000A); also U+200B..U+200D, U+2060, U+FEFF. `ALLOWED` holds the tab only; the newline is handled apart, to count lines. There is no range allowance. The test records both as named constants and comments.
 - Not added (outside the Issue): `Co`, `Cs`, other `Zs`, invisible `Mn`. A bare carriage return is not seen, because `read_text` converts line endings.
 - Check against the current sources first (done, Task 1): 0 hits in the skill and `evals/` (19 files); `tools/` has only the three `Cn` characters. `tests/` has 8 literal `Cf` characters (U+FEFF, U+202E, U+2066 in `test_kokugo_cli.py`, `test_measure.py`, `test_upstream_watch.py`) used as input data, which is why `tests/` stays out of the scan. Evidence: `feedback/issue-235/probe-before.txt` (Git-ignored).
 - `Cn` depends on the Unicode database of the Python that runs the test (3.15 locally, `3.x` in CI). A character that is assigned only in a newer Unicode version would be reported on an older Python. CI uses the latest 3.x, and the sources have none today; if one appears, write it as an escape or add it to the named exceptions with a reason.
@@ -56,7 +56,7 @@ Review policy is `both`, from `works/README.md`. Overview and detail go to diffe
 
 ## Task 3: Review, release, close
 
-- [ ] Implementation review in both modes; fixes re-verified.
+- [x] Implementation review in both modes; fixes re-verified.
 - [ ] PR with auto-merge; CI all green.
 - [ ] No version bump; reason recorded in the Issue.
 - [ ] Effect check: no real-use effect is claimed; the stripped-literal path is not reproduced (Issue limit).
@@ -65,6 +65,8 @@ Review policy is `both`, from `works/README.md`. Overview and detail go to diffe
 ## Work Log
 
 (newest first)
+
+- 2026-11-29 Implementation review (before merge). Draw: overview = Antigravity, detail = Codex; advisor (Opus 5.5) also read the integrated diff. All three approved. Advisor re-checked the old and new `WIDE` over U+0000..U+10FFFF (same set) and found two minor wording points, both fixed: the allowlist wording above, and the test name `test_the_only_allowed_characters_are_tab_and_newline` (now `test_the_only_allowed_character_is_the_tab`). Codex noted that the set test is not a full per-code-point comparison; not changed, because both ends of each range, six outside points and the total count already pin a range-syntax pattern, and a swap of inside characters cannot occur in it. Unchecked by the reviewers: CI on Windows. Advisor also saw U+3000 (Zs) in `tools/update_kokugo_sources.py`; Zs is out of scope here.
 
 - 2026-11-29 Implementation. `apply_edit.py` (Git-ignored, in `feedback/issue-235/`) rewrote the `WIDE` pattern to `[\u3040-\u30ff\u3400-\u9fff\uff00-\uffef\u3000-\u303f]`; the set test (28144 code points, both ends, six outside points) passes before and after, and the scan test now passes. `tools/extract_html_text.py` has no Cf, Zl, Zp, Cn or Cc characters left. `check_all.py`: 1003 run, 990 passed, 0 failed, 13 skipped.
 

@@ -102,7 +102,7 @@ class FindInvisibleWiderCategoriesTest(unittest.TestCase):
         """範囲の端に直書きされていた U+3040・U+FF00・U+FFEF は、どれも Cn。"""
         self.assertEqual([(1, 0x3040), (1, 0xFF00), (1, 0xFFEF)], find_invisible("\u3040\uff00\uffef"))
 
-    def test_the_only_allowed_characters_are_tab_and_newline(self):
+    def test_the_only_allowed_character_is_the_tab(self):
         self.assertEqual(frozenset([0x09]), ALLOWED)
         self.assertEqual([], find_invisible("a\tb\nc"))
 
