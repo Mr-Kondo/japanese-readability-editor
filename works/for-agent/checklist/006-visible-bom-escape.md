@@ -1,6 +1,6 @@
-Completed: checklist approved.
-Next: write Red tests (Haiku sub-agent), then plan and test review in both modes.
-Open: release version number; reviewer assignment is drawn at each request.
+Completed: Red, plan/test review, one-line fix, full checks (993 run, 0 failed).
+Next: implementation review in both modes, PR, release v0.25.3, install update, cleanup.
+Open: none.
 
 # Visible BOM Escape Implementation Plan
 
@@ -39,16 +39,16 @@ Review policy is `both`, from `works/README.md`. Overview and detail go to diffe
 
 ## Task 1: Plan review and Red
 
-- [ ] Plan review in both modes (assignment recorded).
-- [ ] Red 1: the scan test fails on the current source, naming `kokugo_engine.py` line 201.
-- [ ] Red 2: with the literal U+FEFF removed in memory, BOM glossary cases (`use:`, `protect:`, comment) fail with the classification in the Issue.
-- [ ] Test review in both modes; re-confirm Red if tests change.
+- [x] Plan review in both modes (assignment recorded).
+- [x] Red 1: the scan test fails on the current source, naming `kokugo_engine.py` line 201.
+- [x] Red 2: with the literal U+FEFF removed in memory, BOM glossary cases (`use:`, `protect:`, comment) fail with the classification in the Issue.
+- [x] Test review in both modes; re-confirm Red if tests change.
 
 ## Task 2: Implement
 
-- [ ] Replace the literal with `"﻿"`; the BOM glossary test (escaped input) and the scan test pass.
-- [ ] `python3 tools/validate_skill.py` and `python3 tools/check_all.py` pass.
-- [ ] `python3 -m unittest discover -s tests` passes.
+- [x] Replace the literal with `"﻿"`; the BOM glossary test (escaped input) and the scan test pass.
+- [x] `python3 tools/validate_skill.py` and `python3 tools/check_all.py` pass.
+- [x] `python3 -m unittest discover -s tests` passes.
 
 ## Task 3: Review, release, close
 
@@ -61,3 +61,7 @@ Review policy is `both`, from `works/README.md`. Overview and detail go to diffe
 ## Work Log
 
 (newest first)
+
+- 2026-11-29 Implementation: line 201 now uses `"\ufeff"`; `validate_skill.py` and `check_all.py` pass (993 run, 13 skipped). Two `test_input_guard` tests fail only when the repo lives under the temp folder (they assume the repo is outside it); the worktree was moved out of `/tmp` and they pass.
+- 2026-11-29 Plan and test review, draw: overview = Codex, detail = Antigravity (`gemini-4-hydrogen-medium`). Both conditional approval. Accepted: add BOM-before-`protect:` case (both); make Red2 assertion-based (Codex); align scan existence check with the `__pycache__` filter (Antigravity). Not changed: the `<U+FEFF>` placeholder Codex saw came from the review material, not the checklist, which already writes `"\ufeff"`.
+- 2026-11-29 Red: scan test fails at `kokugo_engine.py:201:U+FEFF`; with the literal removed in memory, all 3 BOM glossary cases misclassify (`feedback/issue-200/red2.txt`).
