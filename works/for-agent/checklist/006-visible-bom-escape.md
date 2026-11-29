@@ -1,12 +1,12 @@
 Completed: Red, plan/test review, one-line fix, full checks (993 run, 0 failed).
-Next: implementation review in both modes, PR, release v0.25.3, install update, cleanup.
+Next: PR, CI, release v0.25.3, install update, cleanup.
 Open: none.
 
 # Visible BOM Escape Implementation Plan
 
 > Use `superpowers:executing-plans` for this checklist.
 
-**Goal:** Replace the literal U+FEFF in a distributed Python source with the visible escape `﻿`, and guard against recurrence.
+**Goal:** Replace the literal U+FEFF in a distributed Python source with the visible escape `\ufeff`, and guard against recurrence.
 
 **Architecture:** Change one expression in `parse_glossary`. Add one scan test for distributed `.py` files. Pin BOM glossary behavior with escaped test input.
 
@@ -46,13 +46,13 @@ Review policy is `both`, from `works/README.md`. Overview and detail go to diffe
 
 ## Task 2: Implement
 
-- [x] Replace the literal with `"﻿"`; the BOM glossary test (escaped input) and the scan test pass.
+- [x] Replace the literal with `"\ufeff"`; the BOM glossary test (escaped input) and the scan test pass.
 - [x] `python3 tools/validate_skill.py` and `python3 tools/check_all.py` pass.
 - [x] `python3 -m unittest discover -s tests` passes.
 
 ## Task 3: Review, release, close
 
-- [ ] Implementation review in both modes; fixes re-verified.
+- [x] Implementation review in both modes; fixes re-verified.
 - [ ] PR with auto-merge; CI all green.
 - [ ] Version bump and release; update and verify Codex, Claude Code, and Antigravity installs and registered plugins.
 - [ ] Effect check: no real-use effect is claimed; the stripped-literal path is not reproduced in the distribution route (Issue limit).
@@ -61,6 +61,8 @@ Review policy is `both`, from `works/README.md`. Overview and detail go to diffe
 ## Work Log
 
 (newest first)
+
+- 2026-11-29 Implementation review (before merge). Draw: overview = Codex, detail = Antigravity; advisor (Opus 5.5) also read the diff. All three found the release notes and this checklist contained literal U+FEFF where the escape text `\ufeff` was meant; fixed (0 literal BOMs remain in tracked docs). Codex: the notes' scan description was wider than the check; narrowed to Cf. Advisor, not in scope: `tools/validate_skill.py` and `tools/upstream_watch.py` also write invisible characters literally (the latter weakens input checks if stripped); propose a separate Issue.
 
 - 2026-11-29 Implementation: line 201 now uses `"\ufeff"`; `validate_skill.py` and `check_all.py` pass (993 run, 13 skipped). Two `test_input_guard` tests fail only when the repo lives under the temp folder (they assume the repo is outside it); the worktree was moved out of `/tmp` and they pass.
 - 2026-11-29 Plan and test review, draw: overview = Codex, detail = Antigravity (`gemini-4-hydrogen-medium`). Both conditional approval. Accepted: add BOM-before-`protect:` case (both); make Red2 assertion-based (Codex); align scan existence check with the `__pycache__` filter (Antigravity). Not changed: the `<U+FEFF>` placeholder Codex saw came from the review material, not the checklist, which already writes `"\ufeff"`.
