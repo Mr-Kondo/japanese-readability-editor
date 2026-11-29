@@ -8,3 +8,4 @@
 | 004    | [assignment-swap-evaluation](004-assignment-swap-evaluation.md)         | Issue #218: evaluate a manual check for swapped per-topic assignments, old against new         |
 | 005    | [signed-clock-number-evaluation](005-signed-clock-number-evaluation.md) | Issue #219: evaluate negative triangle signs and AM/PM clock qualifiers in numeric comparison  |
 | 006    | [visible-bom-escape](006-visible-bom-escape.md) | Issue #200: write the BOM in `parse_glossary` as a visible escape and scan distributed sources |
+| 007    | [tools-visible-escapes](007-tools-visible-escapes.md) | Issue #233: write invisible characters in `tools/*.py` as visible escapes and scan `tools/` |

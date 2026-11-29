@@ -45,7 +45,7 @@ REPO_RE = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
 GIST_RE = re.compile(r"[0-9a-f]{20,40}")
 SHA_RE = re.compile(r"[0-9a-f]{40}")
 AT_RE = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z")
-CONTROL_RE = re.compile("[\x00-\x1f\x7f-\x9f  ‪-‮⁦-⁩]")
+CONTROL_RE = re.compile("[\x00-\x1f\x7f-\x9f\u2028-\u202e\u2066-\u2069]")
 COMPARE_FILE_CAP, COMPARE_COMMIT_CAP = 300, 250  # ページ指定なしの compare が返す上限
 ISSUE_FILE_LIMIT = 30
 MAX_PATH_QUERIES = 60  # 大きな差の調べ直しで、1つの参考先に使う問い合わせの上限

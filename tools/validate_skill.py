@@ -114,9 +114,9 @@ YAML_INDICATORS = "[]{}&*!|>%@`"
 def parse_frontmatter(text: str) -> Tuple[Optional[Dict[str, str]], str, List[str]]:
     """(frontmatter の辞書, 本文, エラー) を返す。frontmatter がなければ辞書は None。"""
     errors: List[str] = []
-    if text.startswith("﻿"):
+    if text.startswith("\ufeff"):
         errors.append("SKILL.md starts with a BOM; frontmatter must be at the very start of the file")
-        text = text.lstrip("﻿")
+        text = text.lstrip("\ufeff")
     lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
     if not lines or lines[0].rstrip() != "---":
         errors.append("YAML frontmatter must start on the first line with '---'")
