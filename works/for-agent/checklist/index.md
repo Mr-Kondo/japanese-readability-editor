@@ -9,3 +9,4 @@
 | 005    | [signed-clock-number-evaluation](005-signed-clock-number-evaluation.md) | Issue #219: evaluate negative triangle signs and AM/PM clock qualifiers in numeric comparison  |
 | 006    | [visible-bom-escape](006-visible-bom-escape.md) | Issue #200: write the BOM in `parse_glossary` as a visible escape and scan distributed sources |
 | 007    | [tools-visible-escapes](007-tools-visible-escapes.md) | Issue #233: write invisible characters in `tools/*.py` as visible escapes and scan `tools/` |
+| 008    | [wide-escape-and-wider-scan](008-wide-escape-and-wider-scan.md) | Issue #235: write the `WIDE` range ends as escapes and widen the invisible-character scan |
