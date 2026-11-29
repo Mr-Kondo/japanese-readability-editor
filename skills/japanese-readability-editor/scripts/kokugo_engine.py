@@ -198,7 +198,7 @@ class Glossary:
 
 def parse_glossary(text: str) -> Glossary:
     glossary = Glossary()
-    for raw in text.lstrip("﻿").splitlines():
+    for raw in text.lstrip("\ufeff").splitlines():
         line = raw.strip()
         if not line or line.startswith("#"):
             continue

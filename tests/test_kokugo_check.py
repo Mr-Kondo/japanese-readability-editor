@@ -390,11 +390,26 @@ class GlossaryAndExclusionTest(unittest.TestCase):
         self.assertEqual(cats, [("申し込み", "excluded"), ("申し込み", "error")])
 
     def test_glossary_parsing(self):
-        glossary = engine.parse_glossary("﻿# コメント\nprotect: A社\nuse: サーバ\nprotect: A社\n\n  B製品  \nuse: ユーザ\n")
+        glossary = engine.parse_glossary("\ufeff# コメント\nprotect: A社\nuse: サーバ\nprotect: A社\n\n  B製品  \nuse: ユーザ\n")
         self.assertEqual(glossary.protect, ["A社", "B製品"])
         self.assertEqual(glossary.use, ["サーバ", "ユーザ"])
         merged = engine.merge_glossaries([glossary, engine.parse_glossary("protect: C\nprotect: A社\n")])
         self.assertEqual(merged.protect, ["A社", "B製品", "C"])
+
+    def test_a_bom_before_a_use_line_is_not_part_of_the_term(self):
+        glossary = engine.parse_glossary("\ufeffuse: サーバ\n")
+        self.assertEqual(glossary.use, ["サーバ"])
+        self.assertEqual(glossary.protect, [])
+
+    def test_a_bom_before_a_protect_line_is_not_part_of_the_term(self):
+        glossary = engine.parse_glossary("\ufeffprotect: A社\n")
+        self.assertEqual(glossary.protect, ["A社"])
+        self.assertEqual(glossary.use, [])
+
+    def test_a_bom_before_a_comment_keeps_the_following_protect_line_as_a_term(self):
+        glossary = engine.parse_glossary("\ufeff# コメント\nprotect: A社\n")
+        self.assertEqual(glossary.protect, ["A社"])
+        self.assertEqual(glossary.use, [])
 
     def test_the_organization_notation_conflicting_with_the_profile_is_shown_not_silently_applied(self):
         """組織の用語集(use: サーバ)と公用文の推奨(サーバー)が競合するとき、片方を黙って適用せず、競合を示す。"""
