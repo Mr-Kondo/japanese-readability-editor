@@ -1,5 +1,5 @@
 Completed: Issue #233 created; checklist approved.
-Next: implementation review (both modes), PR, merge, cleanup.
+Next: PR, auto-merge, cleanup.
 Open: none.
 
 # Visible Escapes in tools/ Implementation Plan
@@ -53,7 +53,7 @@ Review policy is `both`, from `works/README.md`. Overview and detail go to diffe
 
 ## Task 3: Review, release, close
 
-- [ ] Implementation review in both modes; fixes re-verified.
+- [x] Implementation review in both modes; fixes re-verified (no findings).
 - [ ] PR with auto-merge; CI all green.
 - [ ] No version bump; reason recorded in the Issue.
 - [ ] Effect check: no real-use effect is claimed; the stripped-literal path is not reproduced (Issue limit).
@@ -62,6 +62,8 @@ Review policy is `both`, from `works/README.md`. Overview and detail go to diffe
 ## Work Log
 
 (newest first)
+
+- 2026-11-29 Implementation review (before merge). Draw: overview = Antigravity, detail = Codex; advisor (Opus 5.5) also read the diff. All three approved with no findings against this change. Advisor notes, outside scope, to track separately: (1) `tools/extract_html_text.py:35` `WIDE` writes unassigned characters (U+3040, U+FF00, U+FFEF; category Cn) literally as range ends; (2) the scan does not cover `evals/**/*.py`; (3) it does not flag Cc other than tab/newline, Cn, Co, other Zs or invisible Mn. Not changed here (Issue #233 scope is the three sites).
 
 - 2026-11-29 Implementation (Haiku 5.5 ran `feedback/issue-233/apply_edits.py`; main re-checked the diff). `CONTROL_RE` is now `[\x00-\x1f\x7f-\x9f\u2028-\u202e\u2066-\u2069]` and `validate_skill.py` uses `"\ufeff"`. Scan of 22 `tools/*.py` files: 0 hits. `check_all.py`: 996 run, 983 passed, 0 failed, 13 skipped. The pattern string is character-for-character the same set as before.
 
