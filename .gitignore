@@ -28,3 +28,6 @@ __pycache__/
 
 # Markdown 校正ツール(package.json)の導入先
 /node_modules/
+
+# 開発作業中の一時ファイル
+/works/tmp/

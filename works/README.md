@@ -1,29 +1,54 @@
-[日本語の案内](for-human/README.md)
-
 # works/
 
-Development documents record design intent and requirements, plus plans and checklists.
-They are kept apart from the code.
+開発の目的、要求、計画、設計判断、作業チェックリストを記録します。
+ソースコードだけでなく、作り直すときにも必要な思想を残します。
 
-## Folders
+## 文書の共通方針
 
-- `for-agent/`: the source of truth, written in English. Agents read it to understand or rebuild the work.
-  - `checklist/`: work checklists, approved before implementation starts.
-  - `requirement-definition-document/`: who needs what, constraints, and hardware/software choices.
-  - `implementation-plan/`: implementation plans.
-  - `design-document/`: design, behavior specs, and ADRs. Each numbered folder covers one component.
-- `for-human/`: Japanese summaries made from `for-agent/`. When they differ, `for-agent/` wins.
+- AI向け・人間向けにフォルダや正本を分けず、同じ文書を共有する。
+- 文書は日本語に統一する。英語版や `-en` 付きの別冊は標準では作らない。
+- 要点、目的、アプローチの順に記載し、図表はMermaidを優先する。
+- このMacの共通ルールは `~/.claude/docs/works-document-structure.md` を参照する（2026-11-30改定）。他の環境では、このREADMEの配置規定に従う。
 
-`requirements-document/` is not created in this repository because it would be empty.
+## フォルダ構成
+
+| フォルダ                           | 記録する内容                                           |
+| ---------------------------------- | ------------------------------------------------------ |
+| `policy/`                          | 開発方針。本文がない分類は索引で用途を示す             |
+| `requirement-definition-document/` | 要求定義。対象、必要なこと、制約、選定                 |
+| `implementation-plan/`             | 実装・評価の計画                                       |
+| `procedure/`                       | 繰り返し行う作業手順。本文がない分類は索引で用途を示す |
+| `tools/`                           | 都度の判断で再利用を決めたスクリプトなどと、その説明   |
+| `tmp/`                             | 作業中の一時ファイルやスクリプト。Gitの追跡対象外      |
+| `design-document/`                 | 設計、外から確認できる振る舞い、設計判断記録（ADR）    |
+| `checklist/`                       | 実装前に承認を受ける作業チェックリスト                 |
+| `records/`                         | 作業・評価・引き継ぎの記録                             |
+
+開発文書は日本語で共有します。読み手別の正本や英語版を分けません。文書が増える単位に0埋め3桁の番号を付け、各分類の `index.md` に番号、名称、内容を記載します。
+
+このREADMEの分類と記録の分離を、共通ルールの配置規定より優先します。
+作業記録の本文は `records/` に置き、チェックリストには現在地と記録へのリンクを残します。
+`tmp/` の一時物は作業終了時に整理します。スクリプトなどの再利用は都度判断し、決めたものだけ `tools/` へ移します。
+実行結果と検証用ファイルは、従来どおりGit管理対象外の `feedback/` に保存します。
+
+## 索引
+
+- [方針](policy/index.md)
+- [要求定義](requirement-definition-document/index.md)
+- [実装計画](implementation-plan/index.md)
+- [手順](procedure/index.md)
+- [ツール](tools/index.md)
+- [設計文書とADR](design-document/index.md)
+- [作業チェックリスト](checklist/index.md)
+- [作業記録](records/index.md)
+
+移行前の構成や作業経緯は、各文書の履歴と固定コミットへのリンクで確認できます。
+チェックリスト001〜008は移行前の文面を保持しています。
+後から英語で作成された作業履歴も、原文の言語で残します。
+`tmp/` はローカル専用です。Gitには含めず、別の作業環境では必要時に作成します。
+
+以下のレビュー設定 `both` は、俯瞰と詳細を別々の担当へ依頼する指定です。
 
 ## Review Policy
 
 both
-
-## Language
-
-The 15 documents migrated in Issue #223 are now in English, together with their indexes.
-The indexes link to immutable Japanese originals from before the Issue #224 translation.
-Japanese examples remain where their exact wording is evidence.
-The historical `for-agent/checklist/001-works-migration.md` remains in Japanese.
-It is outside the 15-document translation scope. `for-human/` contains Japanese summaries.

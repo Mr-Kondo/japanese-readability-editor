@@ -192,4 +192,4 @@ Optional Sudachi tests were skipped; the extraction evidence uses the regex anal
 ## References
 
 - [Issue #219](https://github.com/Mr-Kondo/japanese-readability-editor/issues/219)
-- [Approved checklist](../works/for-agent/checklist/005-signed-clock-number-evaluation.md)
+- [Approved checklist](../works/checklist/005-signed-clock-number-evaluation.md)
