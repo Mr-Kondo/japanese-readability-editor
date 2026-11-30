@@ -45,6 +45,6 @@ OPQ実験の英訳前の日本語ADRは次の固定コミットリンクとSHA-2
 各runnerの `check_frozen()` が比較する対象はrunnerとhelperで、ADR本文のハッシュではありません。
 現在の日本語本文のハッシュを評価当時のハッシュと同一視しないでください。
 
-`evals/opq-run`・`opq2-run`・`opq3-run` の `runner.py` と実行記録は変更していません。`prepare()` が読むADRの旧パスは完了済み実験を再実行するための現行手順ではありません。再現する場合は、履歴上のパスに対応するADRを用意するか、新しい記録を作ってください。
+`evals/opq-run`・`opq2-run`・`opq3-run` の `runner.py` と実行記録は変更していません。`prepare()` が読むADRの旧パスは完了済み実験を再実行するための現行手順ではありません。再現する場合は履歴上のパスに対応するADRを用意するか、新しい記録を作ってください。
 
 `evals/no-skill-comparison.md`（計画書）も`evals/no-skill-run/run.json` の `plan_sha256` で凍結しているため書き換えていません。本文中の `docs/design.md` は当時の参照文字列です。現在の設計原則は[こちら](005-readability-principles/design-principles-document.md)です。
