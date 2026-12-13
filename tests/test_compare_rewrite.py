@@ -42,6 +42,10 @@ def changed_markers(result: dict) -> dict:
             if data["before"] != data["after"]}
 
 
+def assignments(result: dict) -> dict:
+    return compare.to_json(result, "before.md", "after.md")["assignments"]
+
+
 class ItemsTest(unittest.TestCase):
     def test_identical_text_has_no_pointers(self):
         text = """
@@ -730,6 +734,16 @@ class CommandLineTest(unittest.TestCase):
         self.assertIn("pointers (info only, not verdicts):", out)
         self.assertIn(f"{self.before}:1  missing  30秒", out)
         self.assertIn("negation: 2 -> 0", out)
+        self.assertIn("assignments: 0 missing, 0 added", out)
+
+    def test_text_output_lists_assignments(self):
+        self.before.write_text("A班は午後3時、B班は午後4時。\n", encoding="utf-8")
+        self.after.write_text("A班は16時、B班は15時。\n", encoding="utf-8")
+        code, out, _ = run_script(SCRIPT, "--tokenizer", "regex", str(self.before), str(self.after))
+        self.assertEqual(code, 0)
+        self.assertIn("assignments: 2 missing, 2 added", out)
+        self.assertIn(f"{self.before}:1  missing  A班: 午後3時", out)
+        self.assertIn(f"{self.after}:1  added    B班: 15時", out)
 
     def test_a_unit_prefix_change_is_reported(self):
         self.before.write_text("待ち時間は100ミリ秒である。\n", encoding="utf-8")
@@ -746,6 +760,7 @@ class CommandLineTest(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(data["tokenizer"], "regex")
         self.assertEqual(data["numbers"]["missing"], [{"line": 1, "text": "30秒"}])
+        self.assertEqual(data["assignments"], {"missing": [], "added": []})
         self.assertEqual(set(data["markers"]), set(compare.MARKER_KINDS))
 
     def test_unreadable_file_is_an_error(self):
@@ -771,6 +786,243 @@ class CommandLineTest(unittest.TestCase):
         self.assertEqual(completed.returncode, 0, completed.stderr)
         self.assertFalse((skill / "scripts" / "__pycache__").exists())
 
+
+class AssignmentsTest(unittest.TestCase):
+    """明示された主題と数値の対応だけを候補として示す。"""
+
+    def test_swapped_clock_values_are_reported_with_source_locations(self):
+        result = run("A班は午後3時、B班は午後4時。", "A班は16時、B班は15時。")
+        self.assertEqual({key: [(item.line, item.text) for item in result["numbers"][key]]
+                          for key in ("missing", "added")}, {"missing": [], "added": []})
+        self.assertEqual(assignments(result), {
+            "missing": [{"line": 1, "text": "A班: 午後3時"}, {"line": 1, "text": "B班: 午後4時"}],
+            "added": [{"line": 1, "text": "A班: 16時"}, {"line": 1, "text": "B班: 15時"}],
+        })
+
+    def test_equivalent_clock_notation_and_reordered_subjects_are_not_reported(self):
+        equivalent = run("A班は午後3時。", "A班は15時。")
+        reordered = run("A班は3時。\nB班は4時。", "B班は4時。\nA班は3時。")
+        self.assertEqual(assignments(equivalent), {"missing": [], "added": []})
+        self.assertEqual(assignments(reordered), {"missing": [], "added": []})
+
+    def test_single_changed_subject_is_not_duplicated_in_number_pointers(self):
+        result = run("料金は500円。", "料金は600円。")
+        self.assertEqual({key: [(item.line, item.text) for item in result["numbers"][key]]
+                          for key in ("missing", "added")},
+                         {"missing": [(1, "500円")], "added": [(1, "600円")]})
+        self.assertEqual(assignments(result), {"missing": [], "added": []})
+
+    def test_assignment_remains_when_multiple_number_candidates_exist(self):
+        before = "A班は1件。全体で2件。"
+        after = "A班は3件。全体で4件。"
+        result = run(before, after)
+        self.assertEqual({key: [(item.line, item.text) for item in result["numbers"][key]]
+                          for key in ("missing", "added")},
+                         {"missing": [(1, "1件"), (1, "2件")],
+                          "added": [(1, "3件"), (1, "4件")]})
+        self.assertEqual(assignments(result), {
+            "missing": [{"line": 1, "text": "A班: 1件"}],
+            "added": [{"line": 1, "text": "A班: 3件"}],
+        })
+
+    def test_multiple_subject_changes_keep_both_swap_candidates(self):
+        before = "A班は1件。B班は2件。C班は1件。D班は3件。"
+        after = "A班は2件。B班は1件。C班は3件。D班は2件。"
+        result = run(before, after)
+        self.assertEqual({key: [(item.line, item.text) for item in result["numbers"][key]]
+                          for key in ("missing", "added")},
+                         {"missing": [(1, "1件")], "added": [(1, "2件")]})
+        self.assertEqual(assignments(result), {
+            "missing": [{"line": 1, "text": "A班: 1件"}, {"line": 1, "text": "B班: 2件"},
+                        {"line": 1, "text": "C班: 1件"}, {"line": 1, "text": "D班: 3件"}],
+            "added": [{"line": 1, "text": "A班: 2件"}, {"line": 1, "text": "B班: 1件"},
+                       {"line": 1, "text": "C班: 3件"}, {"line": 1, "text": "D班: 2件"}],
+        })
+
+    def test_one_subject_assignment_remains_when_number_multiset_is_unchanged(self):
+        before = "A班は500円。予備として600円。"
+        after = "A班は600円。予備として500円。"
+        result = run(before, after)
+        self.assertEqual({key: [(item.line, item.text) for item in result["numbers"][key]]
+                          for key in ("missing", "added")}, {"missing": [], "added": []})
+        self.assertEqual(assignments(result), {
+            "missing": [{"line": 1, "text": "A班: 500円"}],
+            "added": [{"line": 1, "text": "A班: 600円"}],
+        })
+
+    def test_comma_grouped_values_remain_single_assignment_values(self):
+        cases = (
+            ("grouped digits", "費用は3,000円。送料は4,000円。", "費用は4,000円。送料は3,000円。",
+             [{"line": 1, "text": "費用: 3,000円"}, {"line": 1, "text": "送料: 4,000円"}],
+             [{"line": 1, "text": "費用: 4,000円"}, {"line": 1, "text": "送料: 3,000円"}]),
+            ("decimals", "比率は1.5。時間は2.5。", "比率は2.5。時間は1.5。",
+             [{"line": 1, "text": "比率: 1.5"}, {"line": 1, "text": "時間: 2.5"}],
+             [{"line": 1, "text": "比率: 2.5"}, {"line": 1, "text": "時間: 1.5"}]),
+        )
+        for label, before, after, missing, added in cases:
+            with self.subTest(label=label):
+                self.assertEqual(assignments(run(before, after)), {"missing": missing, "added": added})
+
+    def test_emphasis_and_inline_code_delimiters_do_not_change_subject_identity(self):
+        result = run("**A班**は3件。B班は4件。", "`A班`は4件。**B班**は3件。")
+        self.assertEqual(assignments(result), {
+            "missing": [{"line": 1, "text": "A班: 3件"}, {"line": 1, "text": "B班: 4件"}],
+            "added": [{"line": 1, "text": "A班: 4件"}, {"line": 1, "text": "B班: 3件"}],
+        })
+
+    def test_duplicate_subjects_and_ambiguous_clauses_are_excluded(self):
+        duplicate = run("A班は1件。A班は2件。", "A班は3件。A班は4件。")
+        ambiguous = run("A班はB班が1件。C班はD班が2件。", "A班はB班が2件。C班はD班が1件。")
+        self.assertEqual(assignments(duplicate), {"missing": [], "added": []})
+        self.assertEqual({key: [(item.line, item.text) for item in ambiguous["numbers"][key]]
+                          for key in ("missing", "added")}, {"missing": [], "added": []})
+        self.assertEqual(assignments(ambiguous), {"missing": [], "added": []})
+
+    def test_subject_repeated_inside_ambiguous_clause_is_excluded(self):
+        before = "A班は1件。A班はB班が2件を担当すると説明した。"
+        after = "A班は2件。A班はB班が1件を担当すると説明した。"
+        self.assertEqual(assignments(run(before, after)), {"missing": [], "added": []})
+
+        before = "B班は1件。A班はB班が2件を担当すると説明した。"
+        after = "B班は2件。A班はB班が1件を担当すると説明した。"
+        self.assertEqual(assignments(run(before, after)), {"missing": [], "added": []})
+
+        before = "B班は1件。A班は作業後にB班が2件を担当すると説明した。"
+        after = "B班は2件。A班は作業後にB班が1件を担当すると説明した。"
+        self.assertEqual(assignments(run(before, after)), {"missing": [], "added": []})
+
+        before = "A班は1件。**_A班_**はB班が2件。"
+        after = "A班は2件。**_A班_**はB班が1件。"
+        self.assertEqual(assignments(run(before, after)), {"missing": [], "added": []})
+
+        cases = (
+            ("adjacent closed decoration", "**注記**A班はB班が2件。"),
+            ("whole clause emphasis", "**A班はB班が2件**"),
+            ("crossing emphasis", "***A班**はB班が2件*"),
+            ("spaced nested emphasis", "** _A班_ **はB班が2件"),
+            ("code before subject", "`v2`A班はB班が2件"),
+            ("spaced code subject", "` A班 `はB班が2件"),
+            ("strikethrough subject", "~~A班~~はB班が2件"),
+        )
+        for label, clause in cases:
+            with self.subTest(label=label):
+                before = f"A班は1件。{clause}"
+                after = clause.replace("2件", "1件")
+                after = "A班は2件。" + after
+                self.assertEqual(assignments(run(before, after)), {"missing": [], "added": []})
+
+    def test_unpaired_emphasis_before_particle_does_not_hide_other_assignment(self):
+        before = "A班は1件。B班は2件。対象はA班**はじめて**の作業が3件。"
+        after = "A班は2件。B班は1件。対象はA班**はじめて**の作業が3件。"
+        self.assertEqual(assignments(run(before, after)), {
+            "missing": [{"line": 1, "text": "A班: 1件"}, {"line": 1, "text": "B班: 2件"}],
+            "added": [{"line": 1, "text": "A班: 2件"}, {"line": 1, "text": "B班: 1件"}],
+        })
+
+    def test_whole_clause_emphasis_keeps_subject_identity(self):
+        before = "A班は1件。**A班は2件**。"
+        after = "A班は2件。**A班は1件**。"
+        self.assertEqual(assignments(run(before, after)), {"missing": [], "added": []})
+
+    def test_embedded_particle_words_are_not_treated_as_subjects(self):
+        result = run("または5回、確認しながら3回。", "または3回、確認しながら5回。")
+        self.assertEqual(assignments(result), {"missing": [], "added": []})
+
+        before = "料金は100円。送料は200円。料金がらみの件。"
+        after = "料金は200円。送料は100円。料金がらみの件。"
+        result = run(before, after)
+        self.assertEqual(assignments(result), {
+            "missing": [{"line": 1, "text": "料金: 100円"}, {"line": 1, "text": "送料: 200円"}],
+            "added": [{"line": 1, "text": "料金: 200円"}, {"line": 1, "text": "送料: 100円"}],
+        })
+
+    def test_plain_text_assignments_ignore_urls_and_inline_code_values(self):
+        before = compare.parse_document("公式は`https://x.example/100`。", "before.txt", False, REGEX)
+        after = compare.parse_document("公式は`https://x.example/200`。", "after.txt", False, REGEX)
+        self.assertEqual(before.numbers, [])
+        self.assertEqual(after.numbers, [])
+        result = compare.compare_documents(before, after, REGEX.name)
+        self.assertEqual(assignments(result), {"missing": [], "added": []})
+
+    def test_numbers_inside_inline_code_are_not_assignment_values(self):
+        result = run("A班は`3件`。", "A班は`4件`。")
+        self.assertEqual(assignments(result), {"missing": [], "added": []})
+
+    def test_assignment_values_follow_number_masking_for_emphasis(self):
+        equivalent_clock = run("A班は午後**3時**。", "A班は15時。")
+        equivalent_negative = run("温度は**-5**度。", "温度は-5度。")
+        equivalent_escaped_negative = run("温度は**\\-5**度。", "温度は-5度。")
+        self.assertEqual(assignments(equivalent_clock), {"missing": [], "added": []})
+        self.assertEqual(assignments(equivalent_negative), {"missing": [], "added": []})
+        self.assertEqual(assignments(equivalent_escaped_negative), {"missing": [], "added": []})
+
+    def test_multiple_emphasized_subject_spans_are_not_partially_unwrapped(self):
+        result = run("**A班**と**B班**は3件。C班は8回。", "**A班**と**B班**は4件。C班は9回。")
+        self.assertEqual(assignments(result), {
+            "missing": [{"line": 1, "text": "**A班**と**B班**: 3件"}, {"line": 1, "text": "C班: 8回"}],
+            "added": [{"line": 1, "text": "**A班**と**B班**: 4件"}, {"line": 1, "text": "C班: 9回"}],
+        })
+
+    def test_url_and_markdown_targets_are_not_assignment_values(self):
+        cases = (
+            ("bare URL", "公式は https://x.example/v1", "公式は https://x.example/v2"),
+            ("link target", "資料は[版](https://x.example/v1)。", "資料は[版](https://x.example/v2)。"),
+            ("image target", "図は![図](https://x.example/v1)", "図は![図](https://x.example/v2)"),
+            ("HTML target", '図は<img src="https://x.example/v1">。', '図は<img src="https://x.example/v2">。'),
+        )
+        for label, before, after in cases:
+            with self.subTest(label=label):
+                result = run(before, after)
+                self.assertEqual({key: [(item.line, item.text) for item in result["numbers"][key]]
+                                  for key in ("missing", "added")}, {"missing": [], "added": []})
+                self.assertEqual(assignments(result), {"missing": [], "added": []})
+
+    def test_plain_text_urls_are_not_assignment_values(self):
+        before = compare.parse_document("公式は https://x.example/v1", "before.txt", False, REGEX)
+        after = compare.parse_document("公式は https://x.example/v2", "after.txt", False, REGEX)
+        result = compare.compare_documents(before, after, REGEX.name)
+        self.assertEqual({key: [(item.line, item.text) for item in result["numbers"][key]]
+                          for key in ("missing", "added")}, {"missing": [], "added": []})
+        self.assertEqual(assignments(result), {"missing": [], "added": []})
+
+    def test_unit_changes_remain_distinct_and_ranges_are_not_single_assignments(self):
+        unit_change = run("A班は5秒。全体で8回。", "A班は5分。全体で9回。")
+        self.assertEqual(assignments(unit_change), {
+            "missing": [{"line": 1, "text": "A班: 5秒"}],
+            "added": [{"line": 1, "text": "A班: 5分"}],
+        })
+        range_change = run("期間は9時-17時。", "期間は10時−18時。")
+        self.assertEqual({key: [(item.line, item.text) for item in range_change["numbers"][key]]
+                          for key in ("missing", "added")},
+                         {"missing": [(1, "9時"), (1, "17時")], "added": [(1, "10時"), (1, "18時")]})
+        self.assertEqual(assignments(range_change), {"missing": [], "added": []})
+
+    def test_unclosed_list_fence_stops_at_container_exit_and_keeps_code_comparison(self):
+        before = "- 設定例\n  ```\n  value = 1\n料金は500円。\n"
+        after = "- 設定例\n  ```\n  value = 2\n料金は600円。\n"
+        result = run(before, after)
+        self.assertEqual({key: [(item.line, item.text) for item in result["numbers"][key]]
+                          for key in ("missing", "added")},
+                         {"missing": [(4, "500円")], "added": [(4, "600円")]})
+        self.assertEqual({key: [(item.line, item.text) for item in result["code"][key]]
+                          for key in ("missing", "added")},
+                         {"missing": [(2, "  value = 1")], "added": [(2, "  value = 2")]})
+
+    def test_unclosed_fence_content_remains_in_code_comparison(self):
+        cases = (
+            ("closed", "- 設定例\n  ```\n  value = 1\n  ```\n",
+             "- 設定例\n  ```\n  value = 2\n  ```\n"),
+            ("unclosed", "- 設定例\n  ```\n  value = 1\n",
+             "- 設定例\n  ```\n  value = 2\n"),
+        )
+        for label, before, after in cases:
+            with self.subTest(label=label):
+                result = run(before, after)
+                self.assertEqual({key: [(item.line, item.text) for item in result["numbers"][key]]
+                                  for key in ("missing", "added")}, {"missing": [], "added": []})
+                self.assertEqual({key: [(item.line, item.text) for item in result["code"][key]]
+                                  for key in ("missing", "added")},
+                                 {"missing": [(2, "  value = 1")], "added": [(2, "  value = 2")]})
 
 class PermissionStatusCausalMarkersTest(unittest.TestCase):
     """許可・未定の状態・因果の接続の語を、表現の種類として数える(#141)。"""

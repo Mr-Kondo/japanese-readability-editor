@@ -488,6 +488,53 @@ class ProtectedZonesTest(unittest.TestCase):
         found = by_rule(check("本文。\n```\n申し込みを\n", OF), "KOKUGO-OKURI-003")
         self.assertEqual([f["category"] for f in found], ["excluded"])
 
+    def test_comments_in_protected_blocks_do_not_hide_following_prose(self):
+        cases = [
+            ("fence_info", "~~~text <!--\ncode\n~~~\n申し込みを受け付ける。\n<!-- ok -->\n", 4),
+            ("fence_payload", "~~~\n<!--\n~~~\n申し込みを受け付ける。\n<!-- ok -->\n", 4),
+            ("frontmatter", "---\ntitle: '<!--'\n---\n申し込みを受け付ける。\n<!-- ok -->\n", 4),
+        ]
+        for name, text, line in cases:
+            with self.subTest(name=name):
+                found = by_rule(check(text, OF), "KOKUGO-OKURI-003")
+                self.assertEqual([(f["line"], f["category"]) for f in found], [(line, "error")])
+
+    def test_ignore_markers_in_fences_do_not_hide_following_prose(self):
+        text = "~~~\n<!-- kokugo-ignore-start -->\n~~~\n申し込みを受け付ける。\n"
+        found = by_rule(check(text, OF), "KOKUGO-OKURI-003")
+        self.assertEqual([(f["line"], f["category"]) for f in found], [(4, "error")])
+
+    def test_an_ignore_closer_in_a_fence_does_not_end_the_outer_ignore_region(self):
+        text = "<!-- kokugo-ignore-start -->\n~~~\n<!-- kokugo-ignore-end -->\n~~~\n申し込みを受け付ける。\n<!-- kokugo-ignore-end -->\n申し込みを受け付ける。\n"
+        found = by_rule(check(text, OF), "KOKUGO-OKURI-003")
+        self.assertEqual([(f["line"], f["category"]) for f in found], [(5, "excluded"), (7, "error")])
+        self.assertEqual(found[0]["reason_code"], "protected:ignore_region")
+
+    def test_fence_protection_ends_at_the_container_exit(self):
+        cases = [
+            ("list_exit", "- 手順\n  ```text\n  申し込みを\n申し込みを\n",
+             [(3, "excluded"), (4, "error")]),
+            ("quote_exit", "> ```text\n> 申し込みを\n申し込みを\n",
+             [(2, "excluded"), (3, "error")]),
+            ("nested_exit", "- > ```text\n  > 申し込みを\n申し込みを\n",
+             [(2, "excluded"), (3, "error")]),
+            ("ordered_nested_exit", "10. > ```text\n    > 申し込みを\n申し込みを\n",
+             [(2, "excluded"), (3, "error")]),
+            ("tab_list", "-\t```text\n\t申し込みを\n申し込みを\n",
+             [(2, "excluded"), (3, "error")]),
+            ("closed_list", "- 手順\n  ```text\n  申し込みを\n  ```\n申し込みを\n",
+             [(3, "excluded"), (5, "error")]),
+            ("following_fence", "- 手順\n  ```text\n  申し込みを\n申し込みを\n~~~\n申し込みを\n~~~\n申し込みを\n",
+             [(3, "excluded"), (4, "error"), (6, "excluded"), (8, "error")]),
+        ]
+        for name, text, expected in cases:
+            with self.subTest(name=name):
+                found = by_rule(check(text, OF), "KOKUGO-OKURI-003")
+                self.assertEqual([(f["line"], f["category"]) for f in found], expected)
+                for finding in found:
+                    if finding["category"] == "excluded":
+                        self.assertEqual(finding["reason_code"], "protected:fenced_code")
+
     def test_a_longer_fence_is_closed_only_by_an_equally_long_fence(self):
         text = "````\n```\n申し込みを\n```\n````\n申し込みを\n"
         found = by_rule(check(text, OF), "KOKUGO-OKURI-003")

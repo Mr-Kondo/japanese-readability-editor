@@ -27,6 +27,9 @@ from typing import Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
 sys.dont_write_bytecode = True
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import measure  # noqa: E402
+
 SCHEMA_VERSION = 1
 PROFILES = ("general-tech", "public-explanation", "official")
 DEFAULT_PROFILE = "general-tech"
@@ -44,7 +47,6 @@ IJIDOKUN_FILE = "ijidokun.json"
 
 IGNORE_START = re.compile(r"<!--\s*kokugo-ignore-start\s*-->")
 IGNORE_END = re.compile(r"<!--\s*kokugo-ignore-end\s*-->")
-FENCE_RE = re.compile(r"^[ ]{0,3}(`{3,}|~{3,})")
 QUOTE_LINE_RE = re.compile(r"^[ ]{0,3}>")
 FRONTMATTER_CLOSE = ("---", "...")
 INLINE_CODE_RE = re.compile(r"(`+)(.+?)(?<!`)\1(?!`)", re.S)
@@ -275,39 +277,29 @@ def protect_markdown_blocks(text: str, protection: Protection) -> None:
                 protection.mark(0, min(lines[close][1] + 1, len(text)), "frontmatter")
                 index = close + 1
                 break
-    fence: Optional[str] = None
-    fence_start = 0
+    _, fences = measure.scan_markdown(text.split("\n"))
+    for fence in fences:
+        start = lines[fence.start_line - 1][0]
+        end = lines[fence.end_line - 1][0] if fence.end_line <= count else len(text)
+        protection.mark(start, end, "fenced_code")
     while index < count:
         start, end = lines[index]
         line = text[start:end]
-        if fence is not None:
-            closing = re.match(r"^[ ]{0,3}" + re.escape(fence[0]) + "{" + str(len(fence)) + r",}[ \t]*$", line)
-            if closing:
-                protection.mark(fence_start, min(end + 1, len(text)), "fenced_code")
-                fence = None
-            index += 1
-            continue
-        opener = FENCE_RE.match(line)
-        if opener:
-            fence, fence_start = opener.group(1), start
-            index += 1
-            continue
         if QUOTE_LINE_RE.match(line):
             protection.mark(start, min(end + 1, len(text)), "quote")
         index += 1
-    if fence is not None:  # 閉じられていない fence は、文末まで保護する
-        protection.mark(fence_start, len(text), "fenced_code")
 
 
 def protect_comments_and_ignore_regions(text: str, protection: Protection) -> None:
-    for match in HTML_COMMENT_RE.finditer(text):
+    masked = masked_copy(text, protection)
+    for match in HTML_COMMENT_RE.finditer(masked):
         protection.mark(match.start(), match.end(), "html_comment")
     position = 0
     while True:
-        opener = IGNORE_START.search(text, position)
+        opener = IGNORE_START.search(masked, position)
         if not opener:
             break
-        closer = IGNORE_END.search(text, opener.end())
+        closer = IGNORE_END.search(masked, opener.end())
         end = closer.start() if closer else len(text)
         protection.mark(opener.end(), end, "ignore_region")
         position = closer.end() if closer else len(text)
