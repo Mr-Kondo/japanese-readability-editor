@@ -82,7 +82,6 @@ NUMBER_RE = re.compile(
 COUNTER_VARIANT_RE = re.compile(rf"[{_COUNTER_VARIANT}]([所月])$")
 ASCII_TERM_RE = re.compile(r"[A-Za-z][A-Za-z0-9_.+#/-]*[A-Za-z0-9+#]|[A-Za-z]{2,}")
 KATAKANA_TERM_RE = re.compile(r"[ァ-ヴ][ァ-ヴー]{2,}")
-FENCED_BLOCK_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})[^\n]*\n(.*?)^ {0,3}\1[`~]*[ \t]*$", re.M | re.S)
 # 担当・役割の語。固有の役職名や部署名は拾わない小さな一覧で、同義語は見逃す。長い語を先に書く。
 ROLE_RE = re.compile(r"システム管理者|管理者|担当者|責任者|運用者|運営者|事務局|部署|チーム")
 HEADING_MARK_RE = re.compile(r"^\s{0,3}#{1,6}\s+")
@@ -135,6 +134,17 @@ PLAIN_END_RE = re.compile(r"[。！？!?]$")
 
 def normalize(text: str) -> str:
     return unicodedata.normalize("NFKC", text)
+
+
+def is_assignment_particle(text: str, position: int, code_spans=()) -> bool:
+    """「または」「がら」やコード内を除いて、助詞候補かを判定する。"""
+    if position <= 0 or text[position:position + 1] not in ("は", "が"):
+        return False
+    if any(start <= position < end for start, end in code_spans):
+        return False
+    if text[max(0, position - 2):position + 1] == "または":
+        return False
+    return not (text[position:position + 1] == "が" and text[position + 1:position + 2] == "ら")
 
 
 def number_key(text: str) -> str:
@@ -278,6 +288,7 @@ class Document:
     terms: List[Item] = field(default_factory=list)
     roles: List[Item] = field(default_factory=list)
     sentences: List[Sentence] = field(default_factory=list)
+    assignments: List[Tuple[str, Optional[Item]]] = field(default_factory=list)
 
 
 def count_markers(text: str, analyzer) -> Counter:
@@ -286,13 +297,221 @@ def count_markers(text: str, analyzer) -> Counter:
     return counts
 
 
-def line_of(text: str, offset: int) -> int:
-    return text.count("\n", 0, offset) + 1
+def collect_code_blocks(fences: Sequence[measure.FencedBlock], doc: Document) -> None:
+    """共有Markdown走査が返した囲みを、本文抽出と同じ境界で比較する。"""
+    doc.code.extend(Item(fence.start_line, fence.text) for fence in fences)
 
 
-def collect_code_blocks(text: str, doc: Document) -> None:
-    for match in FENCED_BLOCK_RE.finditer(text):
-        doc.code.append(Item(line_of(text, match.start()), match.group(2).rstrip("\n")))
+def unwrap_assignment_subject(subject: str, markdown: bool) -> str:
+    subject = subject.strip()
+    if markdown:
+        wrappers = ("***", "___", "**", "__", "~~", "*", "_", chr(96))
+        changed = True
+        while changed:
+            changed = False
+            for wrapper in wrappers:
+                if (len(subject) > 2 * len(wrapper) and subject.startswith(wrapper) and subject.endswith(wrapper)
+                        and subject.count(wrapper) == 2):
+                    subject = subject[len(wrapper):-len(wrapper)].strip()
+                    changed = True
+                    break
+    return normalize(subject)
+
+
+def unwrap_assignment_clause_emphasis(clause: str, markdown: bool) -> str:
+    """節の両端が同じ強調記号で囲まれる場合だけ、外側を剥がす。"""
+    clause = clause.strip()
+    if not markdown:
+        return clause
+    wrappers = ("***", "___", "**", "__", "~~", "*", "_")
+    changed = True
+    while changed:
+        changed = False
+        for wrapper in wrappers:
+            if (len(clause) > 2 * len(wrapper) and clause.startswith(wrapper) and clause.endswith(wrapper)
+                    and clause.count(wrapper) == 2):
+                clause = clause[len(wrapper):-len(wrapper)].strip()
+                changed = True
+                break
+    return clause
+
+
+def replace_outside_code_spans(line: str, pattern: re.Pattern, replacement) -> str:
+    """Inline code 内を残し、外側だけを正規表現で置き換える。"""
+    spans = [match.span() for match in measure.CODE_SPAN_RE.finditer(line)]
+    output: List[str] = []
+    cursor = 0
+    for match in pattern.finditer(line):
+        if any(start < match.end() and match.start() < end for start, end in spans):
+            continue
+        output.append(line[cursor:match.start()])
+        output.append(replacement(match) if callable(replacement) else replacement)
+        cursor = match.end()
+    output.append(line[cursor:])
+    return "".join(output)
+
+
+def build_url_patterns() -> Tuple[str, re.Pattern]:
+    """数値抽出と assignments で共有する URL 本体・日本語パスの認識。"""
+    url_delimiters = r"\s<>`\"「」『』()\[\]{}。、，．！？：；（）［］｛｝〈〉《》【】〔〕…‥“”‘’|"
+    url_tail = "[^" + url_delimiters + "]"
+    url_pattern = "(?:" + measure.URL_RE.pattern + r")(?<=/)(?=[^\x00-\x7F])(?=" + url_tail + "*/)" + url_tail + "*"
+    return url_pattern, re.compile(url_pattern + "|(?:" + measure.URL_RE.pattern + ")", measure.URL_RE.flags)
+
+
+def prepare_assignment_line(raw_line: str, markdown: bool) -> str:
+    """主題と値を探す前に、通常の数値比較と同じURL・Markdown外装を除く。"""
+    line = raw_line
+    if markdown:
+        line = replace_outside_code_spans(line, measure.IMAGE_RE, " ")
+        line = replace_outside_code_spans(line, measure.LINK_RE, lambda match: match.group(1))
+        line = replace_outside_code_spans(line, measure.HTML_TAG_RE, " ")
+    _, url_re = build_url_patterns()
+    if markdown:
+        line = replace_outside_code_spans(line, url_re, " ")
+    else:
+        line = url_re.sub(" ", line)
+    return line
+
+
+def unwrap_number_emphasis(number_line: str, url_re: re.Pattern, url_pattern: str,
+                           markdown: bool) -> str:
+    """数値比較と assignments で共有する、数値文脈のMarkdown強調解除。"""
+    if not markdown or sum(number_line.count(char) for char in "*_~\\") > 256:
+        return number_line
+    emphasis = (r"(?<![\\*])(?P<escapes>(?:\\\\)*)(?P<marker>(?P<star>(?P<nested>\*{3})|\*+)|(?P<underscore>(?<!\w)_{1,3})|~~)"
+                r"(?(star)(?!\*))(?(underscore)(?!_))(?=\S)(?P<body>(?:\\.|(?!(?(underscore)(?<!\w))(?P=marker))[^\\])*?)(?<!\\)(?P<end_escapes>(?:\\\\)*)(?<!\s)"
+                r"(?(star)(?<!\*))(?(nested)\*{1,3}|(?P=marker))(?(underscore)(?![^\W_]))")
+
+    def unwrap(match):
+        if any(start <= match.start() < end for start, end in url_spans):
+            return match.group(0)
+        body = match.group("body")
+        normalized_body = normalize(re.sub(r"\\([\\-])", r"\1", body))
+        preceding = normalize(re.sub(r"\\([\\-])", r"\1", number_line[max(0, match.start() - 260):match.start()]))
+        following = normalize(re.sub(r"\\([\\-])", r"\1", number_line[match.end():match.end() + 260]))
+        clock_context = (re.sub(r"[*_~]", "", preceding)[-4:] +
+                         re.sub(r"[*_~]", "", normalized_body) +
+                         re.sub(r"[*_~]", "", following)[:4])
+        has_url = re.search(url_pattern, body, measure.URL_RE.flags)
+        if not (has_url or re.search(r"(?:午前|午後)\d+時(?!間)|\d+時間", clock_context) or (
+            preceding.endswith(("-", "−", "▲", "△")) and
+            NUMBER_RE.match(preceding + re.sub(r"[*_~]", "", normalized_body), len(preceding) - 1)
+        ) or (
+            number_line[max(0, match.start() - 1):match.start()] not in ("-", "−") and
+            (following.startswith(("-", "−")) or
+             re.search(r"(?:^|\*{1,3})[-−▲△]\d", normalized_body))
+        )):
+            return match.group(0)
+        gap = " " if has_url and number_line[match.end():match.end() + 1] not in ("*", "_", "~") else ""
+        return match.group("escapes") + body + match.group("end_escapes") + gap
+
+    while True:
+        url_spans = [(match.start(), match.end()) for match in url_re.finditer(number_line)]
+        unwrapped = re.sub(emphasis, unwrap, number_line)
+        if unwrapped == number_line:
+            return number_line
+        number_line = unwrapped
+
+
+def collect_assignment_mentions(source_lines: Sequence[Tuple[int, str]], markdown: bool) -> List[Tuple[str, Optional[Item]]]:
+    """一節に主題と値が一意にある場合だけ、比較用の主題・値を抜き出す。"""
+    mentions: List[Tuple[str, Optional[Item]]] = []
+    eligible_subjects = set()
+    ambiguous_clauses: List[str] = []
+    boundaries = re.compile(r"[。！？、，；;]")
+    for line_number, raw_line in source_lines:
+        line = prepare_assignment_line(raw_line, markdown)
+        if markdown:
+            for pattern in (measure.QUOTE_RE, HEADING_MARK_RE, measure.LIST_ITEM_RE):
+                line = pattern.sub("", line)
+        code_spans = [match.span() for match in measure.CODE_SPAN_RE.finditer(line)] if markdown else []
+        delimiters = [match for match in boundaries.finditer(line)
+                      if not any(start <= match.start() < end for start, end in code_spans)]
+        start = 0
+        for delimiter in (*delimiters, None):
+            end = delimiter.start() if delimiter else len(line)
+            clause = line[start:end].strip()
+            start = delimiter.end() if delimiter else len(line)
+            if not clause:
+                continue
+            normalized = normalize(unwrap_assignment_clause_emphasis(clause, markdown))
+            normalized_code_spans = [match.span() for match in measure.CODE_SPAN_RE.finditer(normalized)] if markdown else []
+            particles = []
+            for match in re.finditer(r"[はが]", normalized):
+                position = match.start()
+                if is_assignment_particle(normalized, position, normalized_code_spans):
+                    particles.append(position)
+            if len(particles) > 1:
+                ambiguous_clauses.append(normalized)
+                continue
+            if not particles:
+                continue
+            particle = particles[0]
+            # Slice the normalized clause with the normalized particle offset.
+            subject = unwrap_assignment_subject(normalized[:particle], markdown)
+            if not subject:
+                continue
+            eligible_subjects.add(subject)
+
+            value_start = particle + 1
+            value_text = normalized[value_start:]
+            if markdown:
+                value_text = measure.CODE_SPAN_RE.sub(lambda match: " " * len(match.group(0)), value_text)
+            url_pattern, url_re = build_url_patterns()
+            value_text = unwrap_number_emphasis(value_text, url_re, url_pattern, markdown)
+            if markdown:
+                value_text = re.sub(r"\\([\\-])", r"\1", value_text)
+            value_code_spans = ([match.span() for match in measure.CODE_SPAN_RE.finditer(value_text)]
+                                if markdown else [])
+            values = []
+            for number in NUMBER_RE.finditer(value_text):
+                if any(left < number.end() and number.start() < right for left, right in value_code_spans):
+                    continue
+                value = number.group(0).replace(" ", "")
+                key = number_key(value)
+                if value.endswith("時") and value_text[max(0, number.start() - 2):number.start()] in ("午前", "午後"):
+                    key = "invalid-clock:" + key
+                values.append((value, key))
+            if len(values) == 1:
+                value, key = values[0]
+                item = Item(line_number, f"{subject}: {value}", key)
+            else:
+                item = None
+            # Retain ambiguous-value mentions so repeated subjects remain excluded.
+            mentions.append((subject, item))
+    # An ambiguous clause can suppress only subjects already found in a clear
+    # clause. Search their exact spelling followed by a particle, without parsing
+    # the surrounding Japanese phrase or creating another assignment.
+    wrappers = ("***", "___", "**", "__", "~~", "*", "_", chr(96)) if markdown else ()
+    for clause in ambiguous_clauses:
+        code_spans = [match.span() for match in measure.CODE_SPAN_RE.finditer(clause)] if markdown else []
+        for subject in eligible_subjects:
+            for match in re.finditer(re.escape(subject), clause):
+                # Peel only wrappers found on both sides of this subject.
+                # Unmatched closing markup (for example, a bold word before
+                # a bare subject) must not be skipped as if it wrapped it.
+                left = match.start()
+                right = match.end()
+                while True:
+                    while left and clause[left - 1].isspace():
+                        left -= 1
+                    while right < len(clause) and clause[right].isspace():
+                        right += 1
+                    wrapper = next((candidate for candidate in wrappers
+                                    if left >= len(candidate)
+                                    and clause[left - len(candidate):left] == candidate
+                                    and clause.startswith(candidate, right)), None)
+                    if wrapper is None:
+                        break
+                    left -= len(wrapper)
+                    right += len(wrapper)
+                particle_position = right
+                while particle_position < len(clause) and clause[particle_position].isspace():
+                    particle_position += 1
+                if is_assignment_particle(clause, particle_position, code_spans):
+                    mentions.append((subject, None))
+    return mentions
 
 
 def split_link(match: re.Match) -> str:
@@ -313,49 +532,8 @@ def collect_line_items(number: int, line: str, doc: Document, markdown: bool, an
         line = measure.HTML_TAG_RE.sub(" ", line)
     # 非ASCIIパスの差はURLとして報告し、数値として重複検出しない。
     # shortcut: 区切りのない後続文もURLパスとする。区別が必要ならURL構文を明示させる。
-    url_delimiters = r"\s<>`\"「」『』()\[\]{}。、，．！？：；（）［］｛｝〈〉《》【】〔〕…‥“”‘’|"
-    # ASCIIパス末尾から / まで戻らず、直後が非ASCIIのパスだけを延長する。
-    url_tail = "[^" + url_delimiters + "]"
-    url_pattern = "(?:" + measure.URL_RE.pattern + r")(?<=/)(?=[^\x00-\x7F])(?=" + url_tail + "*/)" + url_tail + "*"
-    url_re = re.compile(url_pattern + "|(?:" + measure.URL_RE.pattern + ")", measure.URL_RE.flags)
-    number_line = line
-    # shortcut: 記号が256個を超える行は強調を展開しない。大量の強調が必要なら字句解析へ置き換える。
-    if markdown and sum(line.count(char) for char in "*_~\\") <= 256:
-        # URLごとではなく強調全体を先に外し、同じ強調内の複数URLと前後の数値を残す。
-        emphasis = (r"(?<![\\*])(?P<escapes>(?:\\\\)*)(?P<marker>(?P<star>(?P<nested>\*{3})|\*+)|(?P<underscore>(?<!\w)_{1,3})|~~)"
-                    r"(?(star)(?!\*))(?(underscore)(?!_))(?=\S)(?P<body>(?:\\.|(?!(?(underscore)(?<!\w))(?P=marker))[^\\])*?)(?<!\\)(?P<end_escapes>(?:\\\\)*)(?<!\s)"
-                    r"(?(star)(?<!\*))(?(nested)\*{1,3}|(?P=marker))(?(underscore)(?![^\W_]))")
-        def unwrap_emphasis(match):
-            if any(start <= match.start() < end for start, end in url_spans):
-                return match.group(0)
-            body = match.group("body")
-            normalized_body = normalize(re.sub(r"\\([\\-])", r"\1", body))
-            # 記号数の上限256個と、時刻の前後4文字を取り込んでから記号を除く。
-            preceding = normalize(re.sub(r"\\([\\-])", r"\1", number_line[max(0, match.start() - 260):match.start()]))
-            following = normalize(re.sub(r"\\([\\-])", r"\1", number_line[match.end():match.end() + 260]))
-            clock_context = (re.sub(r"[*_~]", "", preceding)[-4:] +
-                             re.sub(r"[*_~]", "", normalized_body) +
-                             re.sub(r"[*_~]", "", following)[:4])
-            has_url = re.search(url_pattern, body, measure.URL_RE.flags)
-            if not (has_url or re.search(r"(?:午前|午後)\d+時(?!間)|\d+時間", clock_context) or (
-                preceding.endswith(("-", "−", "▲", "△")) and
-                NUMBER_RE.match(preceding + re.sub(r"[*_~]", "", normalized_body), len(preceding) - 1)
-            ) or (
-                number_line[max(0, match.start() - 1):match.start()] not in ("-", "−") and
-                (following.startswith(("-", "−")) or
-                 re.search(r"(?:^|\*{1,3})[-−▲△]\d", normalized_body))
-            )):
-                return match.group(0)
-            # 入れ子で共有する閉じ記号は、空白で切り離さない。
-            gap = " " if has_url and number_line[match.end():match.end() + 1] not in ("*", "_", "~") else ""
-            return match.group("escapes") + body + match.group("end_escapes") + gap
-
-        while True:
-            url_spans = [(m.start(), m.end()) for m in url_re.finditer(number_line)]
-            unwrapped = re.sub(emphasis, unwrap_emphasis, number_line)
-            if unwrapped == number_line:
-                break
-            number_line = unwrapped
+    url_pattern, url_re = build_url_patterns()
+    number_line = unwrap_number_emphasis(line, url_re, url_pattern, markdown)
     for match in url_re.finditer(number_line):
         doc.urls.append(Item(number, match.group(0).rstrip(".,)")))
     number_line = url_re.sub(" ", number_line)
@@ -399,12 +577,14 @@ def parse_document(text: str, path: str, markdown: bool = True, analyzer=None) -
     doc = Document(path)
     lines = measure.split_lines(text)
     if markdown:
-        collect_code_blocks("\n".join(lines), doc)
-        source_lines = ((n, raw) for n, raw in measure.markdown_lines(lines) if raw is not None)
+        body_rows, fences = measure.scan_markdown(lines)
+        collect_code_blocks(fences, doc)
+        source_lines = [(number, raw) for number, raw in body_rows if raw is not None]
     else:
-        source_lines = enumerate(lines, start=1)
+        source_lines = list(enumerate(lines, start=1))
     for number, raw in source_lines:
         collect_line_items(number, raw, doc, markdown, analyzer)
+    doc.assignments = collect_assignment_mentions(source_lines, markdown)
     doc.code.sort(key=lambda item: item.line)  # fenced code block を先に集めたので、行の順に並べ直す
     collect_sentences(text, doc, markdown, analyzer)
     return doc
@@ -558,14 +738,44 @@ def compare_roles(before: List[Item], after: List[Item], allowed: Sequence[str])
     return {"missing": [], "added": [item for item in added if item.text not in allowed]}
 
 
+def compare_assignments(before: List[Tuple[str, Optional[Item]]],
+                        after: List[Tuple[str, Optional[Item]]],
+                        numbers: Dict[str, List[Item]]) -> Dict[str, List[Item]]:
+    """同じ主題に結び付く値の変更を返し、単純な数値差との重複だけを抑える。"""
+    before_by_subject: Dict[str, List[Optional[Item]]] = {}
+    after_by_subject: Dict[str, List[Optional[Item]]] = {}
+    for subject, item in before:
+        before_by_subject.setdefault(subject, []).append(item)
+    for subject, item in after:
+        after_by_subject.setdefault(subject, []).append(item)
+
+    changes: List[Tuple[Item, Item]] = []
+    for subject, old_items in before_by_subject.items():
+        new_items = after_by_subject.get(subject, [])
+        if len(old_items) != 1 or len(new_items) != 1:
+            continue
+        old, new = old_items[0], new_items[0]
+        if old is not None and new is not None and old.key != new.key:
+            changes.append((old, new))
+
+    if (len(changes) == 1 and len(numbers["missing"]) == 1 and len(numbers["added"]) == 1
+            and numbers["missing"][0].key == changes[0][0].key
+            and numbers["added"][0].key == changes[0][1].key):
+        return {"missing": [], "added": []}
+    return {"missing": [old for old, _ in changes],
+            "added": [new for _, new in changes]}
+
+
 def compare_documents(before: Document, after: Document, tokenizer: str = RegexAnalyzer.name,
                       allow_roles: Sequence[str] = ()) -> dict:
     unmatched, markers = compare_sentences(before, after)
+    numbers = compare_items(before.numbers, after.numbers)
     style_before, style_after = style_counts(before), style_counts(after)
     majorities = (majority_style(style_before), majority_style(style_after))
     return {
         "tokenizer": tokenizer,
-        "numbers": compare_items(before.numbers, after.numbers),
+        "numbers": numbers,
+        "assignments": compare_assignments(before.assignments, after.assignments, numbers),
         "urls": compare_items(before.urls, after.urls),
         "code": compare_items(before.code, after.code),
         "terms": compare_presence(before.terms, after.terms),
@@ -579,7 +789,7 @@ def compare_documents(before: Document, after: Document, tokenizer: str = RegexA
 
 # --- 出力 -------------------------------------------------------------------
 
-ITEM_KINDS = ("numbers", "urls", "code", "terms", "roles")
+ITEM_KINDS = ("numbers", "urls", "code", "terms", "roles", "assignments")
 
 
 def format_list(lines: List[str], items: List[Item], path: str, label: str, limit: int) -> None:

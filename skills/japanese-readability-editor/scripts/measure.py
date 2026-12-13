@@ -144,7 +144,6 @@ def make_snippet(text: str, start: int, end: int) -> str:
 
 # --- Markdown の前処理 ------------------------------------------------------
 
-FENCE_RE = re.compile(r"^\s{0,3}(`{3,}|~{3,})")
 HEADING_RE = re.compile(r"^\s{0,3}#{1,6}(\s|$)")
 RULE_RE = re.compile(r"^\s{0,3}([-*_])(\s*\1){2,}\s*$")
 SETEXT_RE = re.compile(r"^\s{0,3}(=+|-+)\s*$")
@@ -230,41 +229,193 @@ def split_lines(text: str) -> List[str]:
     return text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
 
 
-def markdown_lines(lines: List[str]) -> Iterator[Tuple[int, Optional[str]]]:
-    """YAML frontmatter より後の行を (行番号, 行) で返す。
+@dataclass
+class FencedBlock:
+    start_line: int
+    end_line: int
+    text: str
 
-    fenced code block と複数行の HTML コメントの中身は返さない。その始まりの位置を、
-    段落の切れ目として (行番号, None) で返す。
-    """
-    fence_close: Optional[re.Pattern] = None
-    in_comment = False
 
-    for index in range(_skip_frontmatter(lines), len(lines)):
+def _columns(prefix: str) -> int:
+    column = 0
+    for char in prefix:
+        column = (column // 4 + 1) * 4 if char == "\t" else column + 1
+    return column
+
+
+def _list_item_details(line: str) -> Optional[Tuple[int, str]]:
+    match = re.match(r"^([ \t]*)([-+*]|[0-9]{1,9}[.)])([ \t]+)(.*)$", line)
+    if not match:
+        empty_item = re.fullmatch(r"([ \t]*)([-+*]|[0-9]{1,9}[.)])", line)
+        if empty_item is None:
+            return None
+        leading, marker = empty_item.groups()
+        if _columns(leading) > 3:
+            return None
+        return _columns(leading + marker) + 1, ""
+    leading, marker, spacing, content = match.groups()
+    marker_indent = _columns(leading)
+    if marker_indent > 3:
+        return None
+    marker_end = _columns(leading + marker)
+    spacing_columns = _columns(leading + marker + spacing) - marker_end
+    if not content:
+        spacing_columns = 1
+    elif spacing_columns > 4:
+        content = " " * (spacing_columns - 1) + content
+        spacing_columns = 1
+    content_indent = marker_end + spacing_columns
+    return content_indent, content
+
+
+def _consume_container_prefix(
+    line: str, container: Tuple[str, int]
+) -> Optional[str]:
+    kind, indent = container
+    if kind == "quote":
+        match = re.match(r"^ {0,3}> ?", line)
+        return None if match is None else line[match.end():]
+    if not line.strip(" \t"):
+        return ""
+    if len(line) - len(line.lstrip(" ")) < indent:
+        return None
+    return line[indent:]
+
+
+def _match_containers(
+    line: str, containers: List[Tuple[str, int]]
+) -> Tuple[int, str]:
+    remainder = line
+    for index, container in enumerate(containers):
+        if container[0] == "empty-list" and not remainder.strip(" \t"):
+            return index, remainder
+        consumed = _consume_container_prefix(remainder, container)
+        if consumed is None:
+            return index, remainder
+        remainder = consumed
+    return len(containers), remainder
+
+
+def _parse_new_containers(
+    line: str, containers: List[Tuple[str, int]], allow_empty_list: bool = True
+) -> Tuple[str, Optional[Tuple[str, str, int]]]:
+    """Consume newly opened quote/list prefixes and return a fence candidate."""
+    remainder = line
+    opened_context = False
+    while True:
+        quote = re.match(r"^ {0,3}> ?", remainder)
+        if quote:
+            containers.append(("quote", 0))
+            remainder = remainder[quote.end():]
+            opened_context = True
+            continue
+        if RULE_RE.match(remainder):
+            break
+        list_item = _list_item_details(remainder)
+        if list_item:
+            content_indent, item_content = list_item
+            is_empty = not item_content.strip(" \t")
+            if is_empty and not (allow_empty_list or opened_context):
+                break
+            if is_empty:
+                containers.append(("empty-list", content_indent))
+            else:
+                containers.append(("list", content_indent))
+                opened_context = True
+            remainder = item_content
+            continue
+        break
+    fence = re.match(r"^( {0,3})(`{3,}|~{3,})(.*)$", remainder)
+    if fence is None:
+        return remainder, None
+    indent, marker, info = fence.groups()
+    if marker[0] == "`" and "`" in info:
+        return remainder, None
+    return remainder, (marker, info, len(indent))
+
+
+def scan_markdown(lines: List[str]) -> Tuple[List[Tuple[int, Optional[str]]], List[FencedBlock]]:
+    """Return visible source rows and fenced blocks with 1-based, end-exclusive lines."""
+    body_rows: List[Tuple[int, Optional[str]]] = []
+    fences: List[FencedBlock] = []
+    start = _skip_frontmatter(lines)
+    comment = False
+    containers: List[Tuple[str, int]] = []
+    paragraph_open = False
+    index = start
+
+    while index < len(lines):
         raw = lines[index]
         number = index + 1
-
-        if fence_close is not None:
-            if fence_close.match(raw):
-                fence_close = None
-            continue
-        if in_comment:
+        expanded = raw.expandtabs(4)
+        matched, remainder = _match_containers(expanded, containers)
+        if matched < len(containers):
+            del containers[matched:]
+            paragraph_open = False
+        else:
+            containers[:matched] = [
+                ("list" if kind == "empty-list" else kind, indent)
+                for kind, indent in containers[:matched]
+            ]
+        if comment:
             if "-->" in raw:
-                in_comment = False
+                comment = False
+            index += 1
             continue
-
-        fence = FENCE_RE.match(raw)
-        if fence:
-            marker = fence.group(1)
-            fence_close = re.compile(
-                r"^\s{0,3}" + re.escape(marker[0]) + "{" + str(len(marker)) + r",}\s*$"
+        remainder, candidate = _parse_new_containers(
+            remainder, containers, allow_empty_list=not paragraph_open
+        )
+        if candidate is None and "<!--" in raw and "-->" not in raw.split("<!--", 1)[1]:
+            comment = True
+            paragraph_open = False
+            body_rows.append((number, None))
+            index += 1
+            continue
+        if candidate is not None:
+            paragraph_open = False
+            marker, _info, _fence_indent = candidate
+            close_re = re.compile(
+                r"^ {0,3}" + re.escape(marker[0]) + "{" + str(len(marker)) + r",}[ \t]*$"
             )
-            yield number, None
+            body_rows.append((number, None))
+            code_lines: List[str] = []
+            index += 1
+            while index < len(lines):
+                raw_code = lines[index]
+                code_expanded = raw_code.expandtabs(4)
+                code_matched, fence_content = _match_containers(code_expanded, containers)
+                if code_matched < len(containers):
+                    break
+                if close_re.match(fence_content):
+                    index += 1
+                    break
+                code_lines.append(raw_code)
+                index += 1
+            fences.append(
+                FencedBlock(number, index + 1, "\n".join(code_lines).rstrip("\n"))
+            )
             continue
-        if "<!--" in raw and "-->" not in raw.split("<!--", 1)[1]:
-            in_comment = True
-            yield number, None
-            continue
-        yield number, raw
+        body_rows.append((number, raw))
+        setext_or_rule = bool(
+            RULE_RE.match(remainder)
+            or re.match(r"^ {0,3}(?:=+|-+)[ \t]*$", remainder)
+            or re.match(r"^ {0,3}#{1,6}(?:[ \t]|$)", remainder)
+        )
+        paragraph_open = bool(remainder.strip(" \t")) and not setext_or_rule
+        if paragraph_open:
+            containers[:] = [
+                ("list" if kind == "empty-list" else kind, indent)
+                for kind, indent in containers
+            ]
+        index += 1
+
+    return body_rows, fences
+
+
+def markdown_lines(lines: List[str]) -> Iterator[Tuple[int, Optional[str]]]:
+    """YAML frontmatter より後の本文行を、従来の形式で返す。"""
+    body_rows, _ = scan_markdown(lines)
+    yield from body_rows
 
 
 def is_boundary_line(line: str) -> bool:

@@ -11,3 +11,4 @@
 | 007  | [tools-visible-escapes](007-tools-visible-escapes.md)                   | ツール表示の可視エスケープの評価             |
 | 008  | [wide-escape-and-wider-scan](008-wide-escape-and-wider-scan.md)         | 広範囲エスケープと走査の評価                 |
 | 009  | [unify-japanese-documents](009-unify-japanese-documents.md)             | 開発文書を日本語へ統一し、共通配置へ移す作業 |
+| 010  | [upstream-improvements](010-upstream-improvements.md)                   | 上流由来の3件の改善の検証、実装、配布        |

@@ -20,6 +20,18 @@ def answers(tasks, method="human", reviewer="reader-1"):
 
 
 class ReviewReadabilityTest(unittest.TestCase):
+    def test_offline_comparison_surfaces_assignment_swap_findings(self):
+        result = review.automatic({
+            "id": "assignment-swap", "mode": "B", "request": "モードB",
+            "context": "", "original": "A班は午後3時、B班は午後4時。",
+            "candidate": "A班は16時、B班は15時。", "audience": "", "operation": "",
+        })
+        assignment_findings = [finding for finding in result["findings"]
+                               if finding["category"] == "assignments"]
+        self.assertEqual({finding["quote"] for finding in assignment_findings}, {
+            "A班: 午後3時", "B班: 午後4時", "A班: 16時", "B班: 15時",
+        })
+
     def test_offline_reports_number_change_without_claiming_semantic_pass(self):
         with temporary_directory() as tmp:
             folder = Path(tmp) / "auto"

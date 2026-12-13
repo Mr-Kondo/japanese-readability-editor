@@ -148,6 +148,547 @@ class LongParagraphTest(unittest.TestCase):
 
 
 class MarkdownHandlingTest(unittest.TestCase):
+    def test_closing_fence_indentation_is_independent_from_opener(self):
+        for opening_indent in range(4):
+            for closing_indent in range(4):
+                with self.subTest(
+                    opening_indent=opening_indent,
+                    closing_indent=closing_indent,
+                ):
+                    text = (
+                        f"{' ' * opening_indent}```\n"
+                        f"code\n"
+                        f"{' ' * closing_indent}```\n"
+                        "tail"
+                    )
+                    body_rows, fences = measure.scan_markdown(text.splitlines())
+
+                    self.assertEqual(body_rows, [(1, None), (4, "tail")])
+                    self.assertEqual(
+                        [(fence.start_line, fence.end_line, fence.text) for fence in fences],
+                        [(1, 4, "code")],
+                    )
+
+    def test_closing_fence_with_three_spaces_after_container_prefix(self):
+        body_rows, fences = measure.scan_markdown(
+            ["  ```", " code", "   ```", "tail"]
+        )
+
+        self.assertEqual(body_rows, [(1, None), (4, "tail")])
+        self.assertEqual(
+            [(fence.start_line, fence.end_line, fence.text) for fence in fences],
+            [(1, 4, " code")],
+        )
+
+    def test_list_container_closing_fence_allows_zero_to_three_extra_spaces(self):
+        for closing_indent in range(4):
+            with self.subTest(closing_indent=closing_indent):
+                lines = [
+                    "- item",
+                    "  ```",
+                    "  code",
+                    f"  {' ' * closing_indent}```",
+                    "tail",
+                ]
+                body_rows, fences = measure.scan_markdown(lines)
+
+                self.assertEqual(body_rows, [(1, "- item"), (2, None), (5, "tail")])
+                self.assertEqual(
+                    [(f.start_line, f.end_line, f.text) for f in fences],
+                    [(2, 5, "  code")],
+                )
+
+    def test_tabbed_quote_prefix_is_preserved_in_fence_text_and_closes(self):
+        body_rows, fences = measure.scan_markdown(
+            [">\t```", ">\tcode", ">\t```", "tail"]
+        )
+
+        self.assertEqual(body_rows, [(1, None), (4, "tail")])
+        self.assertEqual(
+            [(fence.start_line, fence.end_line, fence.text) for fence in fences],
+            [(1, 4, ">\tcode")],
+        )
+
+    def test_unclosed_container_fences_resume_visible_prose(self):
+        cases = [
+            (
+                "unclosed list fence",
+                "- 項目\n  ```python\n  code\n500円\n",
+                [(1, "- 項目"), (2, None), (4, "500円"), (5, "")],
+            ),
+            (
+                "unclosed quote fence",
+                "> ```\n> code\n本文\n",
+                [(1, None), (3, "本文"), (4, "")],
+            ),
+            (
+                "nested quote and list fence",
+                "> - item\n>   ```\n>   code\n外側の本文\n",
+                [(1, "> - item"), (2, None), (4, "外側の本文"), (5, "")],
+            ),
+            (
+                "tab-indented list fence exits at sibling item",
+                "- 親\n\t```\n\tcode\n- 兄弟\n",
+                [(1, "- 親"), (2, None), (4, "- 兄弟"), (5, "")],
+            ),
+            (
+                "initial tab is not fence indentation",
+                "\t```\n本文\n",
+                [(1, "\t```"), (2, "本文"), (3, "")],
+            ),
+            (
+                "fullwidth space is not fence indentation",
+                "　```\n本文\n",
+                [(1, "　```"), (2, "本文"), (3, "")],
+            ),
+            (
+                "backtick in fence info does not open a fence",
+                "- ```lang`tag\n本文\n",
+                [(1, "- ```lang`tag"), (2, "本文"), (3, "")],
+            ),
+        ]
+        for name, text, expected in cases:
+            with self.subTest(name=name):
+                self.assertEqual(list(measure.markdown_lines(measure.split_lines(text))), expected)
+
+    def test_prose_after_unclosed_list_fence_is_extracted_and_counted(self):
+        text = "- 項目\n  ```python\n  code\n500円\n"
+        self.assertEqual([block.text for block in measure.extract_blocks(text)], ["項目", "500円"])
+        self.assertEqual(analyze(text).metrics.chars, 6)
+
+    def test_valid_container_close_excludes_code_but_keeps_following_prose(self):
+        text = "- 項目\n  ```python\n  これはコード。\n  ```\n  項目内の本文。\n外側の本文。\n"
+        self.assertEqual(
+            list(measure.markdown_lines(measure.split_lines(text))),
+            [(1, "- 項目"), (2, None), (5, "  項目内の本文。"), (6, "外側の本文。"), (7, "")],
+        )
+        self.assertEqual(
+            [block.text for block in measure.extract_blocks(text)],
+            ["項目", "項目内の本文。外側の本文。"],
+        )
+
+    def test_unclosed_container_fence_at_eof_excludes_code_and_preserves_line_numbers(self):
+        text = "- 項目\n  ```\n  これはコード。\n  600円"
+        self.assertEqual(
+            list(measure.markdown_lines(measure.split_lines(text))),
+            [(1, "- 項目"), (2, None)],
+        )
+        self.assertEqual([block.first_line for block in measure.extract_blocks(text)], [1])
+
+    def test_scan_markdown_reports_fence_bounds_and_preserves_code_rows(self):
+        text = "- 親\n-\t```python\n    actual code\n    ```\n- 兄弟\n"
+        body_rows, fences = measure.scan_markdown(measure.split_lines(text))
+        self.assertEqual(
+            body_rows,
+            [(1, "- 親"), (2, None), (5, "- 兄弟"), (6, "")],
+        )
+        self.assertEqual(
+            [(f.start_line, f.end_line, f.text) for f in fences],
+            [(2, 5, "    actual code")],
+        )
+
+    def test_scan_markdown_reprocesses_exit_line_and_finds_later_fence(self):
+        text = "- 項目\n  ```\n  first code\n本文。\n```\nsecond code\n```\n"
+        body_rows, fences = measure.scan_markdown(measure.split_lines(text))
+        self.assertEqual(body_rows, [(1, "- 項目"), (2, None), (4, "本文。"), (5, None), (8, "")])
+        self.assertEqual(
+            [(f.start_line, f.end_line, f.text) for f in fences],
+            [(2, 4, "  first code"), (5, 8, "second code")],
+        )
+
+    def test_top_level_fence_after_list_is_not_kept_in_the_list_container(self):
+        text = "- 項目\n```\ncode\n```\n本文。\n"
+        body_rows, fences = measure.scan_markdown(measure.split_lines(text))
+        self.assertEqual(body_rows, [(1, "- 項目"), (2, None), (5, "本文。"), (6, "")])
+        self.assertEqual([(f.start_line, f.end_line, f.text) for f in fences], [(2, 5, "code")])
+
+    def test_extra_quote_prefix_in_fence_content_is_literal(self):
+        text = "> ```\n> > ```\n> literal\n> ```\n本文\n"
+        body_rows, fences = measure.scan_markdown(measure.split_lines(text))
+        self.assertEqual(body_rows, [(1, None), (5, "本文"), (6, "")])
+        self.assertEqual([(f.start_line, f.end_line, f.text) for f in fences], [(1, 5, "> > ```\n> literal")])
+
+    def test_blank_row_inside_list_fence_does_not_exit_container(self):
+        text = "- item\n  ```\n\n  value=1\n  ```\n本文\n"
+        body_rows, fences = measure.scan_markdown(measure.split_lines(text))
+        self.assertEqual(body_rows, [(1, "- item"), (2, None), (6, "本文"), (7, "")])
+        self.assertEqual([(f.start_line, f.end_line, f.text) for f in fences], [(2, 6, "\n  value=1")])
+
+    def test_eof_fence_text_drops_trailing_newline(self):
+        text = "```python\nactual code\n"
+        body_rows, fences = measure.scan_markdown(measure.split_lines(text))
+        self.assertEqual(body_rows, [(1, None)])
+        self.assertEqual([(f.start_line, f.end_line, f.text) for f in fences], [(1, 4, "actual code")])
+
+    def test_nested_list_fence_exits_to_parent_prose(self):
+        text = "- outer\n  - inner\n    ```\n    code\n  parent prose\ntail"
+        body_rows, fences = measure.scan_markdown(measure.split_lines(text))
+        self.assertEqual(
+            body_rows,
+            [(1, "- outer"), (2, "  - inner"), (3, None), (5, "  parent prose"), (6, "tail")],
+        )
+        self.assertEqual([(f.start_line, f.end_line, f.text) for f in fences], [(3, 5, "    code")])
+
+    def test_parent_list_fence_is_found_after_nested_fence_exits(self):
+        text = "- outer\n  - inner\n    ```\n    inner code\n  parent prose\n  ```\n  parent code\n  ```\ntail"
+        body_rows, fences = measure.scan_markdown(measure.split_lines(text))
+        self.assertEqual(
+            body_rows,
+            [(1, "- outer"), (2, "  - inner"), (3, None), (5, "  parent prose"), (6, None), (9, "tail")],
+        )
+        self.assertEqual(
+            [(f.start_line, f.end_line, f.text) for f in fences],
+            [(3, 5, "    inner code"), (6, 9, "  parent code")],
+        )
+
+    def test_nested_quote_list_fence_exits_to_parent_quote(self):
+        text = "> - outer\n>   - inner\n>     ```\n>     code\n>   parent prose\noutside"
+        body_rows, fences = measure.scan_markdown(measure.split_lines(text))
+        self.assertEqual(
+            body_rows,
+            [(1, "> - outer"), (2, ">   - inner"), (3, None), (5, ">   parent prose"), (6, "outside")],
+        )
+        self.assertEqual([(f.start_line, f.end_line, f.text) for f in fences], [(3, 5, ">     code")])
+
+    def test_four_space_code_that_looks_like_a_list_does_not_create_a_container(self):
+        text = "    - code-like\n    ```\n    code\n    ```\n本文"
+        body_rows, fences = measure.scan_markdown(measure.split_lines(text))
+        self.assertEqual(
+            body_rows,
+            [(1, "    - code-like"), (2, "    ```"), (3, "    code"), (4, "    ```"), (5, "本文")],
+        )
+        self.assertEqual(fences, [])
+
+    def test_fence_marker_inside_html_comment_does_not_open_a_fence(self):
+        text = "<!--\n```\ncommented\n-->\n本文の500円。\n"
+        body_rows, fences = measure.scan_markdown(measure.split_lines(text))
+        self.assertEqual(body_rows, [(1, None), (5, "本文の500円。"), (6, "")])
+        self.assertEqual(fences, [])
+        self.assertEqual([block.text for block in measure.extract_blocks(text)], ["本文の500円。"])
+
+    def test_comment_end_updates_container_context_before_following_fence(self):
+        lines = ["- item", "  <!--", "-->", "  ```", "code", "```", "tail"]
+        body_rows, fences = measure.scan_markdown(lines)
+
+        self.assertEqual(body_rows, [(1, "- item"), (2, None), (4, None), (7, "tail")])
+        self.assertEqual(
+            [(f.start_line, f.end_line, f.text) for f in fences],
+            [(4, 7, "code")],
+        )
+
+    def test_fullwidth_space_does_not_continue_a_list_fence(self):
+        lines = ["- item", "  ```", "  code", "　", "  500円"]
+        body_rows, fences = measure.scan_markdown(lines)
+
+        self.assertEqual(body_rows, [(1, "- item"), (2, None), (4, "　"), (5, "  500円")])
+        self.assertEqual(
+            [(f.start_line, f.end_line, f.text) for f in fences],
+            [(2, 4, "  code")],
+        )
+
+    def test_empty_list_item_supplies_continuation_indent_to_fence(self):
+        for marker, indent in (("-", 2), ("-   ", 2), ("1.", 3), ("1.   ", 3)):
+            with self.subTest(marker=marker):
+                spaces = " " * indent
+                lines = [marker, f"{spaces}~~~", f"{spaces}code", "料金は500円。"]
+                body_rows, fences = measure.scan_markdown(lines)
+
+                self.assertEqual(
+                    body_rows,
+                    [(1, marker), (2, None), (4, "料金は500円。")],
+                )
+                self.assertEqual(
+                    [(f.start_line, f.end_line, f.text) for f in fences],
+                    [(2, 4, f"{spaces}code")],
+                )
+
+    def test_empty_list_followed_by_blank_does_not_capture_root_fence(self):
+        lines = ["-", "", "  ```", "code", "```", "tail"]
+        body_rows, fences = measure.scan_markdown(lines)
+
+        self.assertEqual(body_rows[-1], (6, "tail"))
+        self.assertEqual(
+            [(f.start_line, f.end_line, f.text) for f in fences],
+            [(3, 6, "code")],
+        )
+
+    def test_empty_list_marker_after_paragraph_does_not_capture_root_fence(self):
+        lines = ["見出し", "-", "  ```", "code", "```", "tail"]
+        body_rows, fences = measure.scan_markdown(lines)
+
+        self.assertEqual(body_rows[-1], (6, "tail"))
+        self.assertEqual(
+            [(f.start_line, f.end_line, f.text) for f in fences],
+            [(3, 6, "code")],
+        )
+
+    def test_empty_list_container_closure_regressions(self):
+        cases = [
+            (
+                "fence followed by blank and another fence",
+                ["-", "  ```", "  code", "  ```", "", "  ```", "  second", "outside"],
+                [(1, "-"), (2, None), (5, ""), (6, None), (8, "outside")],
+                [(2, 5, "  code"), (6, 8, "  second")],
+            ),
+            (
+                "heading and blank inside empty list item",
+                ["-", "  # 見出し", "", "  ```", "  code", "outside"],
+                [(1, "-"), (2, "  # 見出し"), (3, ""), (4, None), (6, "outside")],
+                [(4, 6, "  code")],
+            ),
+            (
+                "empty ordered marker preserves paragraph state",
+                ["段落", "1.", "-", "  ```", "code", "```", "tail"],
+                [(1, "段落"), (2, "1."), (3, "-"), (4, None), (7, "tail")],
+                [(4, 7, "code")],
+            ),
+            (
+                "sibling empty item starts within its continuation",
+                ["- item", "-", "  ~~~", "  code", "500円"],
+                [(1, "- item"), (2, "-"), (3, None), (5, "500円")],
+                [(3, 5, "  code")],
+            ),
+            (
+                "new quote can contain an empty list item",
+                ["段落", "> -", ">   ~~~", ">   code", "> 500円"],
+                [(1, "段落"), (2, "> -"), (3, None), (5, "> 500円")],
+                [(3, 5, ">   code")],
+            ),
+            (
+                "quote-only blank ends empty list item",
+                ["> -", ">", ">   ```", "> code", "> ```", "tail"],
+                [(1, "> -"), (2, ">"), (3, None), (6, "tail")],
+                [(3, 6, "> code")],
+            ),
+        ]
+        for name, lines, expected_rows, expected_fences in cases:
+            with self.subTest(name=name):
+                body_rows, fences = measure.scan_markdown(lines)
+                self.assertEqual(body_rows, expected_rows)
+                self.assertEqual(
+                    [(f.start_line, f.end_line, f.text) for f in fences],
+                    expected_fences,
+                )
+
+    def test_empty_list_continuation_requires_marker_width_plus_one(self):
+        lines = ["-", " ```", "code", "```", "tail"]
+        body_rows, fences = measure.scan_markdown(lines)
+
+        self.assertEqual(body_rows, [(1, "-"), (2, None), (5, "tail")])
+        self.assertEqual(
+            [(f.start_line, f.end_line, f.text) for f in fences],
+            [(2, 5, "code")],
+        )
+
+    def test_four_space_and_info_suffix_fences_do_not_close(self):
+        lines = ["~~~", "    ~~~", "~~~ info", "  ~~~", "tail"]
+        body_rows, fences = measure.scan_markdown(lines)
+
+        self.assertEqual(body_rows, [(1, None), (5, "tail")])
+        self.assertEqual(
+            [(f.start_line, f.end_line, f.text) for f in fences],
+            [(1, 5, "    ~~~\n~~~ info")],
+        )
+
+    def test_quote_only_blank_row_stays_inside_list_fence(self):
+        text = "> - item\n>   ```\n>\n>   500円\n>   ```\n"
+        body_rows, fences = measure.scan_markdown(measure.split_lines(text))
+        self.assertEqual(body_rows, [(1, "> - item"), (2, None), (6, "")])
+        self.assertEqual([(f.start_line, f.end_line, f.text) for f in fences], [(2, 6, ">\n>   500円")])
+
+    def test_quote_fence_after_quote_list_ends_does_not_reuse_old_list_context(self):
+        text = "> - item\n\n>   ```\n> code_at_col0\n> ```\n"
+        body_rows, fences = measure.scan_markdown(measure.split_lines(text))
+        self.assertEqual(body_rows, [(1, "> - item"), (2, ""), (3, None), (6, "")])
+        self.assertEqual([(f.start_line, f.end_line, f.text) for f in fences], [(3, 6, "> code_at_col0")])
+
+    def test_top_level_fence_clears_old_quote_list_context(self):
+        text = "> - item\n```\nroot code\n```\n> ```\n> quote code\n> ```\n"
+        body_rows, fences = measure.scan_markdown(measure.split_lines(text))
+        self.assertEqual(
+            body_rows,
+            [(1, "> - item"), (2, None), (5, None), (8, "")],
+        )
+        self.assertEqual(
+            [(f.start_line, f.end_line, f.text) for f in fences],
+            [(2, 5, "root code"), (5, 8, "> quote code")],
+        )
+
+    def test_list_then_quote_fence(self):
+        text = "- > ```text\n  > 500円\n600円\n"
+        body_rows, fences = measure.scan_markdown(measure.split_lines(text))
+        self.assertEqual(body_rows, [(1, None), (3, "600円"), (4, "")])
+        self.assertEqual([(f.start_line, f.end_line, f.text) for f in fences], [(1, 3, "  > 500円")])
+
+    def test_ordered_list_then_quote_fence(self):
+        text = "10. > ```text\n    > 申し込みを\n申し込みを\n"
+        body_rows, fences = measure.scan_markdown(measure.split_lines(text))
+        self.assertEqual(body_rows, [(1, None), (3, "申し込みを"), (4, "")])
+        self.assertEqual([(f.start_line, f.end_line, f.text) for f in fences], [(1, 3, "    > 申し込みを")])
+
+    def test_five_spaces_after_list_marker_are_not_fence_separator(self):
+        text = "-     ```python\n      code\n本文\n"
+        body_rows, fences = measure.scan_markdown(measure.split_lines(text))
+        self.assertEqual(body_rows, [(1, "-     ```python"), (2, "      code"), (3, "本文"), (4, "")])
+        self.assertEqual(fences, [])
+
+    def test_nested_list_quote_fence_at_eof_does_not_loop_when_unwinding_context(self):
+        text = "- 項目\n  > ~~~\n"
+        body_rows, fences = measure.scan_markdown(measure.split_lines(text))
+        self.assertEqual(body_rows, [(1, "- 項目"), (2, None), (3, "")])
+        self.assertEqual([(f.start_line, f.end_line, f.text) for f in fences], [(2, 3, "")])
+
+    def test_list_quote_fence_close_uses_list_prefix_indent(self):
+        text = "- > ~~~\n  > code\n  > ~~~\n  > 500円\n"
+        body_rows, fences = measure.scan_markdown(measure.split_lines(text))
+        self.assertEqual(body_rows, [(1, None), (4, "  > 500円"), (5, "")])
+        self.assertEqual([(f.start_line, f.end_line, f.text) for f in fences], [(1, 4, "  > code")])
+
+    def test_list_separator_does_not_delete_content_or_miscount_tabs(self):
+        prose = "-     x~~~\n  本文500円\n"
+        body_rows, fences = measure.scan_markdown(measure.split_lines(prose))
+        self.assertEqual(body_rows, [(1, "-     x~~~"), (2, "  本文500円"), (3, "")])
+        self.assertEqual(fences, [])
+
+        tabbed = "-\t ~~~\n\t 500円\n\t ~~~\n"
+        body_rows, fences = measure.scan_markdown(measure.split_lines(tabbed))
+        self.assertEqual(body_rows, [(1, None), (4, "")])
+        self.assertEqual([(f.start_line, f.end_line, f.text) for f in fences], [(1, 4, "\t 500円")])
+
+    def test_html_comment_marker_in_fence_info_does_not_hide_following_prose(self):
+        text = "~~~text <!--\ncode\n~~~\n本文500円\n"
+        body_rows, fences = measure.scan_markdown(measure.split_lines(text))
+        self.assertEqual(body_rows, [(1, None), (4, "本文500円"), (5, "")])
+        self.assertEqual([(f.start_line, f.end_line, f.text) for f in fences], [(1, 4, "code")])
+        self.assertEqual([block.text for block in measure.extract_blocks(text)], ["本文500円"])
+
+    def test_quote_like_code_row_does_not_close_list_fence(self):
+        text = "- ~~~\n  > ~~~\n  500円\n  ~~~\n600円\n"
+        body_rows, fences = measure.scan_markdown(measure.split_lines(text))
+        self.assertEqual(body_rows, [(1, None), (5, "600円"), (6, "")])
+        self.assertEqual(
+            [(f.start_line, f.end_line, f.text) for f in fences],
+            [(1, 5, "  > ~~~\n  500円")],
+        )
+        self.assertEqual([block.text for block in measure.extract_blocks(text)], ["600円"])
+        self.assertEqual(analyze(text).metrics.chars, 4)
+
+    def test_quote_fence_in_list_exits_at_unindented_quote_content(self):
+        text = "- 項目\n  > ~~~\n  > code\n> 500円\n"
+        body_rows, fences = measure.scan_markdown(measure.split_lines(text))
+        self.assertEqual(body_rows, [(1, "- 項目"), (2, None), (4, "> 500円"), (5, "")])
+        self.assertEqual([(f.start_line, f.end_line, f.text) for f in fences], [(2, 4, "  > code")])
+        self.assertEqual([block.text for block in measure.extract_blocks(text)], ["項目", "500円"])
+        self.assertEqual(analyze(text).metrics.chars, 6)
+
+    def test_fence_strips_only_quote_prefixes_established_by_opener(self):
+        cases = [
+            (
+                "root quote-like code",
+                "~~~\n> ~~~\n500円\n~~~\n600円\n",
+                [(1, 5, "> ~~~\n500円")],
+                ["600円"],
+            ),
+            (
+                "quote with nested quote-like code",
+                "> ~~~\n> > ~~~\n> 500円\n> ~~~\n600円\n",
+                [(1, 5, "> > ~~~\n> 500円")],
+                ["600円"],
+            ),
+            (
+                "list with quote-like code",
+                "- ~~~\n  > ~~~\n  500円\n  ~~~\n600円\n",
+                [(1, 5, "  > ~~~\n  500円")],
+                ["600円"],
+            ),
+            (
+                "quote containing list with nested quote-like code",
+                "> - ~~~\n>   > ~~~\n>   500円\n>   ~~~\n600円\n",
+                [(1, 5, ">   > ~~~\n>   500円")],
+                ["600円"],
+            ),
+            (
+                "list containing quote with nested quote-like code",
+                "- > ~~~\n  > > ~~~\n  > 500円\n  > ~~~\n600円\n",
+                [(1, 5, "  > > ~~~\n  > 500円")],
+                ["600円"],
+            ),
+            (
+                "list item continuation containing quote",
+                "- 項目\n  > ~~~\n  > > ~~~\n  > 500円\n  > ~~~\n600円\n",
+                [(2, 6, "  > > ~~~\n  > 500円")],
+                ["項目", "600円"],
+            ),
+        ]
+        for name, text, expected_fences, expected_blocks in cases:
+            with self.subTest(name=name):
+                _body_rows, fences = measure.scan_markdown(measure.split_lines(text))
+                self.assertEqual(
+                    [(f.start_line, f.end_line, f.text) for f in fences],
+                    expected_fences,
+                )
+                self.assertEqual(
+                    [block.text for block in measure.extract_blocks(text)],
+                    expected_blocks,
+                )
+
+    def test_quote_then_list_fence_exits_at_list_dedent_inside_quote(self):
+        text = "  > - ~~~\n  >   code\n  > 500円\n"
+        body_rows, fences = measure.scan_markdown(measure.split_lines(text))
+        self.assertEqual(body_rows, [(1, None), (3, "  > 500円"), (4, "")])
+        self.assertEqual([(f.start_line, f.end_line, f.text) for f in fences], [(1, 3, "  >   code")])
+        self.assertEqual([block.text for block in measure.extract_blocks(text)], ["500円"])
+
+    def test_fence_indent_inside_list_quote_does_not_replace_container_indent(self):
+        text = "- >   ~~~\n  > 500円\n  > ~~~\n600円\n"
+        body_rows, fences = measure.scan_markdown(measure.split_lines(text))
+        self.assertEqual(body_rows, [(1, None), (4, "600円"), (5, "")])
+        self.assertEqual([(f.start_line, f.end_line, f.text) for f in fences], [(1, 4, "  > 500円")])
+        self.assertEqual([block.text for block in measure.extract_blocks(text)], ["600円"])
+
+    def test_quote_list_quote_fence_exits_at_parent_list_dedent(self):
+        text = "> - 項目\n>   > ~~~\n>   > code\n> > 500円\n"
+        body_rows, fences = measure.scan_markdown(measure.split_lines(text))
+        self.assertEqual(
+            body_rows,
+            [(1, "> - 項目"), (2, None), (4, "> > 500円"), (5, "")],
+        )
+        self.assertEqual([(f.start_line, f.end_line, f.text) for f in fences], [(2, 4, ">   > code")])
+        self.assertEqual([block.text for block in measure.extract_blocks(text)], ["項目", "500円"])
+
+    def test_quote_list_order_and_quote_indent_columns_zero_through_three(self):
+        for quote_indent in range(4):
+            quote = " " * quote_indent + "> "
+            quote_then_list = (
+                f"{quote}- ~~~\n"
+                f"{quote}  > ~~~\n"
+                f"{quote}  500円\n"
+                f"{quote}  ~~~\n"
+                "600円\n"
+            )
+            list_then_quote = (
+                f"- {' ' * quote_indent}> ~~~\n"
+                f"  {' ' * quote_indent}> > ~~~\n"
+                f"  {' ' * quote_indent}> 500円\n"
+                f"  {' ' * quote_indent}> ~~~\n"
+                "600円\n"
+            )
+            for name, text, code_rows in (
+                ("quote-list", quote_then_list, [f"{quote}  > ~~~", f"{quote}  500円"]),
+                ("list-quote", list_then_quote, [f"  {' ' * quote_indent}> > ~~~", f"  {' ' * quote_indent}> 500円"]),
+            ):
+                with self.subTest(order=name, quote_indent=quote_indent):
+                    _body_rows, fences = measure.scan_markdown(measure.split_lines(text))
+                    expected_text = "\n".join(code_rows)
+                    self.assertEqual(
+                        [(f.start_line, f.end_line, f.text) for f in fences],
+                        [(1, 5, expected_text)],
+                    )
+                    self.assertEqual(
+                        [block.text for block in measure.extract_blocks(text)],
+                        ["600円"],
+                    )
+
     def test_link_keeps_display_text_and_drops_the_url(self):
         blocks = measure.extract_blocks("[説明の文字](https://example.com/a/b?x=1)を読む。")
         self.assertEqual(blocks[0].text, "説明の文字を読む。")
