@@ -105,7 +105,7 @@ JSON の形式は固定しています(`schema_version: 1`)。キーの追加や
 次の箇所は、規則に当てはまる表記があっても適用せず、`excluded` として示します。
 
 - YAML frontmatter
-- fenced code block、インラインコード
+- fenced code block、リスト内の字下げコード、インラインコード
 - URL とリンク先(日本語のパスを含む)
 - ブロッククォート(引用)
 - HTML コメント、HTML タグ

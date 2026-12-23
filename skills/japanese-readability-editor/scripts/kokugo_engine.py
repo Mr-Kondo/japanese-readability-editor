@@ -267,7 +267,8 @@ def line_spans(text: str) -> List[Tuple[int, int]]:
     return spans
 
 
-def protect_markdown_blocks(text: str, protection: Protection) -> None:
+def protect_markdown_blocks(text: str, protection: Protection) -> List[Tuple[int, int]]:
+    """frontmatter、fenced code block、引用を保護する。字下げコードは、保護せずに範囲を返す。"""
     lines = line_spans(text)
     count = len(lines)
     index = 0
@@ -278,16 +279,21 @@ def protect_markdown_blocks(text: str, protection: Protection) -> None:
                 index = close + 1
                 break
     _, fences = measure.scan_markdown(text.split("\n"))
+    indented = []
     for fence in fences:
         start = lines[fence.start_line - 1][0]
         end = lines[fence.end_line - 1][0] if fence.end_line <= count else len(text)
-        protection.mark(start, end, "fenced_code")
+        if fence.indented:
+            indented.append((start, end))
+        else:
+            protection.mark(start, end, "fenced_code")
     while index < count:
         start, end = lines[index]
         line = text[start:end]
         if QUOTE_LINE_RE.match(line):
             protection.mark(start, min(end + 1, len(text)), "quote")
         index += 1
+    return indented
 
 
 def protect_comments_and_ignore_regions(text: str, protection: Protection) -> None:
@@ -341,9 +347,11 @@ def protect_urls(text: str, protection: Protection) -> None:
 def build_protection(text: str, markdown: bool, glossary: Optional[Glossary] = None) -> Protection:
     protection = Protection(len(text))
     if markdown:
-        protect_markdown_blocks(text, protection)
+        indented = protect_markdown_blocks(text, protection)
         protect_comments_and_ignore_regions(text, protection)
         protect_inline(text, protection)
+        for start, end in indented:  # コメント、除外の印、インラインコードを読んだあとで保護する。効き方は、コードと扱う前と同じ。
+            protection.mark(start, end, "fenced_code")
     else:
         protect_urls(text, protection)
     if glossary:

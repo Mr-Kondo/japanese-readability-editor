@@ -510,7 +510,7 @@ class ProtectedZonesTest(unittest.TestCase):
         self.assertEqual([(f["line"], f["category"]) for f in found], [(5, "excluded"), (7, "error")])
         self.assertEqual(found[0]["reason_code"], "protected:ignore_region")
 
-    def test_fence_protection_ends_at_the_container_exit(self):
+    def test_code_block_protection_ends_at_the_container_exit(self):
         cases = [
             ("list_exit", "- 手順\n  ```text\n  申し込みを\n申し込みを\n",
              [(3, "excluded"), (4, "error")]),
@@ -522,6 +522,8 @@ class ProtectedZonesTest(unittest.TestCase):
              [(2, "excluded"), (3, "error")]),
             ("tab_list", "-\t```text\n\t申し込みを\n申し込みを\n",
              [(2, "excluded"), (3, "error")]),
+            ("indented_list", "- 手順\n\n\t\t申し込みを\n  申し込みを\n申し込みを\n",
+             [(3, "excluded"), (4, "error"), (5, "error")]),
             ("closed_list", "- 手順\n  ```text\n  申し込みを\n  ```\n申し込みを\n",
              [(3, "excluded"), (5, "error")]),
             ("following_fence", "- 手順\n  ```text\n  申し込みを\n申し込みを\n~~~\n申し込みを\n~~~\n申し込みを\n",
@@ -534,6 +536,18 @@ class ProtectedZonesTest(unittest.TestCase):
                 for finding in found:
                     if finding["category"] == "excluded":
                         self.assertEqual(finding["reason_code"], "protected:fenced_code")
+
+    def test_comments_marks_and_inline_code_in_indented_code_are_read_as_before(self):
+        cases = [
+            ("comment", "- 手順\n\n      x <!--\n  申し込みを\n  -->\n", [(4, "excluded")]),
+            ("inline_code", "- 手順\n\n      `x\n  申し込みを`。\n", [(4, "excluded")]),
+            ("ignore_end", "<!-- kokugo-ignore-start -->\n- 例\n\n      <!-- kokugo-ignore-end -->\n\n申し込みを\n",
+             [(6, "error")]),
+        ]
+        for name, text, expected in cases:
+            with self.subTest(name=name):
+                found = by_rule(check(text, OF), "KOKUGO-OKURI-003")
+                self.assertEqual([(f["line"], f["category"]) for f in found], expected)
 
     def test_a_longer_fence_is_closed_only_by_an_equally_long_fence(self):
         text = "````\n```\n申し込みを\n```\n````\n申し込みを\n"

@@ -685,7 +685,7 @@ CommonMark では、`**` のすぐ内側が記号(「」『』()、。:% やバ�
 
 指摘は判定ではない。固有名詞や法令用語も拾うので、読んで引っかからない箇所は直さない。
 
-数える対象から、fenced code block、YAML frontmatter、URL、Markdown の記号を可能な範囲で除く。Markdown のリンクは、表示テキストを文章として残し、URLを除く。
+数える対象から、fenced code block、リスト内の字下げコード、YAML frontmatter、URL、Markdown の記号を可能な範囲で除く。Markdown のリンクは、表示テキストを文章として残し、URLを除く。
 
 数値は候補の抽出に使う。修正するかどうか、どう直すかは、この文書の基準で判断する。スクリプトは意味を理解しない。
 

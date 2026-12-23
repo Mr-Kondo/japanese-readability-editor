@@ -1,6 +1,7 @@
 """scripts/measure.py のテスト。"""
 
 import json
+import time
 import unittest
 from pathlib import Path
 
@@ -1088,6 +1089,232 @@ class ExtrasCommandLineTest(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("long paragraphs", out)
         self.assertIn("pointers", out)
+
+
+class IndentedCodeInListTest(unittest.TestCase):
+    """リスト項目の中の、空行の直後で4桁以上字下げした行は、コード。ほかは v0.26.0 と同じ扱い。"""
+
+    def scan(self, *lines):
+        body, code = measure.scan_markdown(list(lines))
+        return [(c.start_line, c.end_line) for c in code], [n for n, row in body if row]
+
+    def test_indented_block_after_a_blank_line_is_code(self):
+        cases = {
+            "bullet": (["- 手順", "", "      npm install", "      npm test", "", "- 次"], [(3, 5)], [1, 6]),
+            "ordered": (["1. 手順", "", "       run"], [(3, 4)], [1]),
+            "nested": (["- 親", "  - 子", "", "        run"], [(4, 5)], [1, 2]),
+            "quote": (["> - 手順", ">", ">       run"], [(3, 4)], [1, 2]),
+            "quote_in_an_item": (["- > 手順", "  >", "  >     run"], [(3, 4)], [1, 2]),
+            "interior_blank": (["- a", "", "      x", "", "      y", "", "本文"], [(3, 6)], [1, 7]),
+            "tabs": (["- a", "", "\t\tx"], [(3, 4)], [1]),
+            "after_a_type6_block": (["- a", "", "  <div>", "", "      x"], [(5, 6)], [1, 3]),
+            "after_a_comment_mark": (["<!-- メモ -->", "- a", "", "      x"], [(4, 5)], [1, 2]),
+            "after_a_quote_closed_by_a_heading": (["- 手順", "  > 引用", "  ## 見出し", "", "      x"], [(5, 6)], [1, 2, 3]),
+            "after_an_autolink_in_a_quote": (["> - <https://example.org>", ">", ">       x"], [(3, 4)], [1, 2]),
+            "after_a_nested_quote_closed_by_a_heading": (
+                ["> - 手順", ">   > 引用", ">   ## 見出し", ">", ">       x"], [(5, 6)], [1, 2, 3, 4]),
+            "after_a_closed_comment_in_a_quote": (["> - 手順", ">   <!-- メモ -->", ">", ">       x"], [(4, 5)], [1, 2, 3]),
+            "after_a_tag_inside_a_comment": (["- 手順", "", "  <!--", "  <pre>", "  -->", "", "      x"], [(7, 8)], [1]),
+            "a_comment_right_after_html_stops_detection": (
+                ["- <div>補足</div>", "<!--", "", "作業メモ", "-->", "> - 手順", ">", ">       x"], [], [1, 6, 7, 8]),
+            "a_fence_right_after_html_stops_detection": (
+                ["- <div>補足</div>", "- ~~~", "", "  例", "  ~~~", "> - 手順", ">", ">       x"], [(2, 6)], [1, 6, 7, 8]),
+            "html_in_a_false_fence_that_hides_a_comment": (
+                ["- a", "  <table>", "   ~~~", "", "      x", "    <!--", "  ~~~", "", "      y"], [(3, 8)], [1, 2, 9]),
+            "a_comment_after_an_indented_front_matter_marker": (
+                ["    ---", "", "<!-- 作業メモ", "---", "- 手順", "", "      30件", "-->"], [], [5, 7, 8]),
+            "a_comment_opened_in_front_matter": (["---", "<!--", "---", "- a", "", "      x", "-->"], [], [4, 6, 7]),
+            "an_empty_item_that_markdown_opens_after_code": (
+                ["* a", "", "      x", "  1.", "     y -->", "", "      x"], [(3, 4)], [1, 4, 5, 7]),
+            "an_empty_item_that_markdown_opens_after_a_thematic_break": (
+                ["-  ***", "       y", "   -", "     z", "", "       x"], [], [1, 2, 3, 4, 6]),
+            "a_comment_after_a_lazy_line_that_holds_pre": (
+                ["- a", "  - b", "続き", "  <!--", "<pre>", "-->", "- c", "", "      x"], [], [1, 2, 3, 7, 9]),
+            "a_fence_after_a_lazy_line_that_holds_pre": (
+                ["- a", "  - b", "続き", "  ~~~", "<pre>", "~~~", "- c", "", "      x"], [(4, 7)], [1, 2, 3, 7, 9]),
+            "an_item_after_a_short_comment": (["- a", "", "  <!-->", "  - b -->", "", "      説明"], [], [1, 6]),
+            "a_fence_inside_a_comment_in_a_paragraph": (
+                ["- a <!--", "  ~~~", "  -->", "  ~~~", "  <pre>", "  ~~~", "", "      x", "  </pre>"], [(4, 7)], [8, 9]),
+            "a_fence_after_a_short_comment": (
+                ["- a", "", "  <!-->", "  ~~~", "  -->", "  ~~~", "  <pre>", "  ~~~", "", "      x", "  </pre>"],
+                [(6, 9)], [1, 10, 11]),
+            "a_fence_after_a_comment_whose_item_ends": (
+                ["- <!--", "", "~~~", "-->", "~~~", "<pre>", "~~~", "- a", "", "      x", "</pre>"], [(5, 8)], [8, 10, 11]),
+            "a_comment_opener_split_across_front_matter_lines": (
+                ["---", "examples:", "- <!-", "- note", "---", "- 手順", "", "      echo hello"], [(8, 9)], [6]),
+            "a_dash_line_under_item_text_may_open_an_empty_item": (["- 概要", "  -", "", "      command --help"], [], [1, 2, 4]),
+            "an_indented_front_matter_marker_without_an_end": (
+                ["    ---", "", "- 手順", "", "      料金は30円です。"], [], [1, 3, 5]),
+            "an_empty_item_after_a_one_line_comment": (
+                ["- a", "", "  <!-- c -->", "  -", "    y", "", "      x"], [], [1, 3, 4, 5, 7]),
+            "a_fence_after_a_lazy_line_that_markdown_ends_early": (
+                ["- a", "  - b", "続き", "  ~~~", "<!--", "~~~", "- d", "", "      x", "-->"],
+                [(4, 7)], [1, 2, 3, 7, 9, 10]),
+            "a_fence_after_a_lazy_line_that_holds_another_fence": (
+                ["- a", "  - b", "続き", "  ~~~", "```", "~~~", "- d", "  ```", "  <pre>", "  ```", "- c", "", "      x", "</pre>"],
+                [(4, 7), (8, 11)], [1, 2, 3, 7, 11, 13, 14]),
+            "a_fence_after_a_lazy_line_ends_recognition": (  # 継続行のあとで開くフェンスは、Markdown と対応が取れないことがある
+                ["- a", "続き", "  ~~~", "  例", "  ~~~", "- b", "", "      x"], [(3, 6)], [1, 2, 6, 8]),
+            "an_empty_item_after_a_comment_in_the_item": (["- <!-- c -->", "  -", "    y", "", "      x"], [], [1, 2, 3, 5]),
+            "an_empty_item_after_a_reference_definition": (["- [a]: /x", "  -", "    y", "", "      x"], [], [1, 2, 3, 5]),
+            "a_backtick_line_in_a_comment_that_is_not_a_fence": (
+                ["- 概要 <!--", "  ```a``` -->", "", "      x"], [(4, 5)], []),
+            "an_indented_item_after_a_lazy_line_stays_nested": (
+                ["- a", "text", "  - b", "", "   ~~~", "<!--", "~~~", "- d", "", "      x"], [(5, 8)], [1, 2, 3, 8, 10]),
+            "a_fence_that_markdown_opens_deeper_after_a_lazy_line": (
+                ["- a", "b", "    ```", "  - c", "    ```", "    <pre>", "    ```", "", "        x"], [(5, 8)], [1, 2, 3, 4, 9]),
+            "a_quote_that_reopens_after_a_lazy_line": (["- > - a", "  b", "  > c", "  >", "  >      x"], [], [1, 2, 3, 4, 5]),
+            "a_marker_after_an_indented_quote_stays_nested": (
+                ["- a", "lazy", "  > - c", "  >   ~~~", ">   <pre>", ">   ~~~", "> - d", ">", ">       x", "> </pre>"],
+                [(4, 7)], [1, 2, 3, 7, 8, 9, 10]),
+            "a_quoted_fence_after_a_lazy_line": (
+                ["- a", "lazy", "  > ~~~", "> <pre>", "> ~~~", "> - d", ">", ">       x", "> </pre>"],
+                [(3, 6)], [1, 2, 6, 7, 8, 9]),
+            "an_indented_quote_after_a_closed_quote": (["- > - a", "  b", "  >   > - c", "  >", "  >      x"], [], [1, 2, 3, 4, 5]),
+            "an_indented_quote_before_pre": (
+                ["- a", "b", "  > - c", "", "    <pre>", "", "  - d", "", "        x"], [], [1, 2, 3, 5, 7, 9]),
+            "an_open_quote_before_a_quoted_marker": (
+                ["- a", "b", "  > c", "  > - d", "", "    <pre>", "", "  - e", "", "        x"], [], [1, 2, 3, 4, 6, 8, 10]),
+            "an_equals_underline_ends_the_paragraph": (["- a", "  ===", "  -", "    y", "", "      x"], [], [1, 2, 3, 4, 6]),
+            "a_dash_underline_ends_the_paragraph": (["- a", "  --", "  -", "    y", "", "      x"], [], [1, 2, 3, 4, 6]),
+            "a_comment_opener_inside_code_opens_no_fence": (
+                ["- Markdown の書式例", "", "      <!--", "      ```", "      -->", "", "  実行例です。", "", "      echo"],
+                [(3, 6), (9, 10)], [1, 7]),
+            "a_fence_after_a_blank_line_ends_the_lazy_state": (
+                ["1. a", "b", "", "```", "x", "```", "", "- c", "", "      y"], [(4, 7), (10, 11)], [1, 2, 8]),
+            "a_fence_that_interrupts_a_paragraph": (["- a", "```", "x", "```", "", "- c", "", "      y"], [(2, 5), (8, 9)], [1, 6]),
+            "a_fence_after_a_quote": (["> a", "```", "x", "```", "", "- c", "", "      y"], [(2, 5), (8, 9)], [1, 6]),
+            "a_fence_after_a_heading_after_a_list": (["- a", "## h", "```", "x", "```", "- c", "", "      y"], [(3, 6), (8, 9)], [1, 2, 6]),
+            "two_blank_lines_do_not_end_the_lazy_state": (["- a", "  - a", "  b", "", "", "      - c"], [], [1, 2, 3, 6]),
+            "a_rule_with_ideographic_spaces_is_text": (["- a", "  - b", "  \u3000***", "", "      x"], [], [1, 2, 3, 5]),
+            "an_ideographic_rule_after_a_lazy_line_keeps_it_lazy": (
+                ["- a", "b", "\u3000***", "", "    <pre>", "", "  - d", "", "        x"], [], [1, 2, 3, 5, 7, 9]),
+            "a_long_fence_after_a_lazy_line_ends_the_lazy_state": (
+                ["- a", "続き", "````markdown", "# 書式例", "````", "- b", "", "      x"], [(3, 6), (8, 9)], [1, 2, 6]),
+            "a_long_fence_right_under_an_item": (["- a", "````", "c", "````", "- b", "", "      x"], [(2, 5), (7, 8)], [1, 5]),
+            "an_ordered_sibling_after_a_nested_item": (["1. a", "   - b", "2. c", "", "       x"], [(5, 6)], [1, 2, 3]),
+            "a_blank_quote_line_ends_the_lazy_state": (
+                ["> - 準備", ">   - 初期設定", ">   設定の補足", ">", "> 実行手順", ">   - 動作確認", ">", ">         make test"],
+                [(8, 9)], [1, 2, 3, 4, 5, 6, 7]),
+            "two_blank_quote_lines_do_not_end_the_lazy_state": (
+                ["> - a", "> b", ">", ">", ">     <pre>", ">", ">   - d", ">", ">         x"], [], [1, 2, 3, 4, 5, 6, 7, 8, 9]),
+            "an_item_like_line_inside_a_comment_is_not_item_text": (
+                ["- a", "  <!--", "  - x", "  -->", "      z", "  -", "    y", "", "      zz"], [], [1, 5, 6, 7, 9]),
+            "an_item_like_line_before_a_comment_end_is_not_item_text": (
+                ["- <!--", "  - x -->", "      z", "  -", "    y", "", "      zz"], [], [3, 4, 5, 7]),
+            "an_empty_item_inside_a_comment": (["- a <!--", "", "  -", "    b -->", "", "      x"], [], [6]),
+            "after_an_indented_tag_in_a_comment_inside_a_paragraph": (
+                ["- 手順 <!--", "      <pre>", "  -->", "", "      x"], [(5, 6)], []),
+            "after_a_lowercase_cdata": (["<![cdata[", "> - 手順", ">", ">       x"], [(4, 5)], [1, 2, 3]),
+            "a_comment_opener_in_the_code_still_starts_a_comment": (
+                ["- 書式例", "", "      <!--", "", "  次は別の例です。", "", "      x"], [(3, 4)], [1]),
+            "a_tilde_in_html_after_a_comment_opener_stays_hidden": (
+                ["- 書式", "", "      <!--", "", "<div>", "~~~", "-->", "</div>", "", "```sh", "x", "```", "", "本文"],
+                [(3, 4), (10, 13)], [1, 8, 14]),
+            "after_a_path_in_angle_brackets": (["<docs/config.yml>", "> - 手順", ">", ">       x"], [(4, 5)], [1, 2, 3]),
+            "a_fence_opened_inside_html_does_not_hide_a_pre_block": (
+                ["<div>", "~~~", "</div>", "", "<pre>", "~~~", "- 手順", "", "      x", "</pre>"], [(2, 7)], [1, 7, 9, 10]),
+            "a_list_item_inside_a_comment_opened_in_a_paragraph": (["- 手順 <!-- 旧版:", "  - 設定を開く -->", "", "      x"], [], [4]),
+            "a_list_item_inside_a_comment_opened_in_the_code": (
+                ["- 書式", "", "      <!--", "", "  - 子の説明", "", "        -->", "", "      x"], [(3, 4)], [1, 9]),
+            "a_sibling_item_after_a_lazy_line": (["- a", "lazy", "- b", "", "      x"], [(5, 6)], [1, 2, 3]),
+            "a_sibling_of_a_nested_item": (["- a", "  * b", "  - c", "", "        x"], [(5, 6)], [1, 2, 3]),
+            "a_quote_that_closes_a_nested_item": (["- a", "  - b", "  > - c", "", "  - d", "", "        x"], [(7, 8)], [1, 2, 3, 5]),
+            "a_sibling_item_after_a_lazy_line_in_a_quote": (["> - a", "> lazy", "> - b", ">", ">       x"], [(5, 6)], [1, 2, 3, 4]),
+            "a_heading_that_closes_a_quote_leaves_nothing_pending": (
+                ["- 作業メモ", "  > - 旧手順", "  ## 新手順", "  - 実行例", "    > - 動作確認", "    >", "    >       make test"],
+                [(7, 8)], [1, 2, 3, 4, 5, 6]),
+        }
+        for name, (lines, code, body) in cases.items():
+            with self.subTest(name):
+                self.assertEqual(self.scan(*lines), (code, body))
+
+    def test_lines_that_do_not_match_the_rule_stay_body(self):
+        cases = {
+            "outside_a_list": ["本文", "", "    x"],
+            "paragraph_continuation": ["- a", "      x"],
+            "after_a_lazy_continuation": ["- a", "続き", "", "      x"],
+            "after_a_lazy_line_in_a_nested_item": ["- a", "  - b", "  続き", "", "      x"],
+            "item_opening_line": ["- a", "", "-     x"],
+            "quote_opening_line": ["- a", "", "  >     x"],
+            "quote_mark_in_a_paragraph": ["- a", "      >", "      x"],
+            "inside_pre": ["- <pre>", "", "      x", "  </pre>"],
+            "script_inside_pre": ["- <pre>", "  <script>", "  </script>", "", "      x", "  </pre>"],
+            "list_like_lines_inside_pre": ["<pre>", "- a", "- b", "", "      x", "</pre>"],
+            "blank_quote_line_inside_a_type6_block": ["<div>", "> - a", "> ", ">       x"],
+            "inside_a_processing_instruction": ["- <?x", "", "      y", "  ?>"],
+            "inside_a_declaration": ["- <!X", "", "      y", "  >"],
+            "inside_cdata": ["- <![CDATA[", "", "      y", "  ]]>"],
+            "quote_mark_does_not_close_a_declaration": ["> - <!X", "> ", ">       y"],
+            "after_a_pre_block": ["- <pre>", "  </pre>", "", "      x"],
+            "after_a_quote_that_resumes_after_a_lazy_line": ["- > - a", "  >   - b", "  lazy", "  >", "  >       x"],
+            "after_leaving_a_list_that_holds_html": ["- 入力", "  <div>", "> - 手順", ">", ">       x"],
+            "after_a_type6_block_in_a_quote": ["> - 手順", ">   <div>", ">", ">       x"],
+            "after_a_paragraph_that_takes_a_number_after_a_lazy_line": [
+                "- 親", "  - 子の説明は", "  次の行に続き、全部で", "    10. 件ある。", "", "      x"],
+            "after_a_nested_item_after_a_lazy_line": [
+                "- 親", "  - 子", "  続き", "    - y", "", "    本文", "", "      w"],
+            "after_an_indented_pre_after_a_lazy_line": [
+                "- a", "  - b", " text", "    <pre>", "  - <br>", "", "          x"],
+        }
+        for name, lines in cases.items():
+            with self.subTest(name):
+                code, body = self.scan(*lines)
+                self.assertEqual(code, [])
+                self.assertEqual(body, [i for i, line in enumerate(lines, 1) if line.strip()])
+
+    def test_html_inside_a_comment_counts_when_markdown_reads_it_as_html(self):
+        cases = {
+            "item_ends": ["- <!--", "<pre>", "-->", "- 手順", "", "      x = 30", "</pre>"],
+            "comment_inside_a_paragraph": ["- a <!--", "  <pre>", "  -->", "", "      x", "  </pre>"],
+        }
+        for name, lines in cases.items():
+            with self.subTest(name):
+                self.assertEqual(self.scan(*lines)[0], [])
+
+    def test_a_full_width_space_line_does_not_end_html(self):
+        self.assertEqual(self.scan("- <div>", "  \u3000", "  >", "  >     x")[0], [])
+
+    def test_fences_are_read_as_before(self):
+        cases = {
+            "empty_item_after_indented_code": (
+                ["- 親", "", "      コード", "  -", "  ~~~", "  10回", "  ~~~"], [(3, 4), (5, 8)]),
+            "pre_slash": (["<pre/>", "~~~", "x = x + y", "~~~"], [(2, 5)]),
+        }
+        for name, (lines, code) in cases.items():
+            with self.subTest(name):
+                self.assertEqual(self.scan(*lines)[0], code)
+
+    def test_a_deep_quote_after_a_lazy_line_is_fast(self):
+        start = time.perf_counter()
+        measure.scan_markdown(["- a", "b", "> " * 26 + "  - c"])
+        self.assertLess(time.perf_counter() - start, 1.0)
+
+    def test_many_markers_in_a_comment_are_fast(self):
+        start = time.perf_counter()
+        _, code = measure.scan_markdown(["本文 <!-- メモ", "- " * 10_000 + "旧版", "-->", "- a", "", "      x"])
+        self.assertLess(time.perf_counter() - start, 0.5)
+        self.assertEqual(code, [])  # 解析しない行より後は、認識しない
+
+    def test_indented_code_text_has_no_container_indent(self):
+        _, code = measure.scan_markdown(["> - 手順", ">", ">       if x:", ">           y", ""])
+        self.assertEqual([c.text for c in code], ["if x:\n    y"])
+        _, code = measure.scan_markdown(["- a", "", "      x", "       ", "      y"])
+        self.assertEqual([c.text for c in code], ["x\n \ny"])
+
+    def test_blank_lines_in_indented_code_keep_their_own_extra_spaces(self):
+        cases = {
+            "tabs_only": (["- a", "", "      x", "\t\t", "      y"], "x\n  \ny"),
+            "quote_mark_at_the_margin": (["> - 手順", ">", ">       x", ">           ", ">       y"], "x\n    \ny"),
+            "quote_mark_indented": (["> - 手順", ">", "  >       x", ">           ", ">       y"], "x\n    \ny"),
+        }
+        for name, (lines, text) in cases.items():
+            with self.subTest(name):
+                self.assertEqual([c.text for c in measure.scan_markdown(lines)[1]], [text])
+
+    def test_indented_code_is_not_part_of_the_body_text(self):
+        blocks = measure.extract_blocks("- 手順\n\n      申し込みを100件\n\n本文。\n")
+        self.assertNotIn("申し込み", "".join(block.text for block in blocks))
 
 
 if __name__ == "__main__":
