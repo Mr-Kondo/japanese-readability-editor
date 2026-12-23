@@ -14,7 +14,7 @@ SKILL.md の「書き換えた後の照合」を、機械で補助する。挙�
 
   numbers    数値(単位を含む)が消えた、または増えた
   urls       URL が消えた、または増えた
-  code       インラインコードと fenced code block が消えた、または増えた
+  code       インラインコード、fenced code block、リスト内の字下げコードが消えた、または増えた
   terms      英数字の語とカタカナ語(固有名詞・技術用語の候補)が、文書から消えた、または新しく出た。
              出る回数は比べない(重複を減らす書き換えで、回数は自然に減る)
   roles      担当・役割の語(担当者、管理者など)が、原文になく書き換え後に新しく出た。
@@ -48,7 +48,7 @@ import unicodedata
 from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Dict, FrozenSet, Iterator, List, Optional, Sequence, Tuple
+from typing import Dict, FrozenSet, Iterator, List, Optional, Sequence, Tuple, Union
 
 sys.dont_write_bytecode = True  # measure を読み込むときに、skill の中へ __pycache__ を作らない
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -261,7 +261,7 @@ def load_analyzer(choice: str):
 class Item:
     line: int
     text: str
-    key: str = ""  # 比べるときの値。空なら text で比べる
+    key: Union[str, Tuple[str, str]] = ""  # 比べるときの値。空なら text で比べる
 
     def __post_init__(self) -> None:
         self.key = self.key or self.text
@@ -299,7 +299,8 @@ def count_markers(text: str, analyzer) -> Counter:
 
 def collect_code_blocks(fences: Sequence[measure.FencedBlock], doc: Document) -> None:
     """共有Markdown走査が返した囲みを、本文抽出と同じ境界で比較する。"""
-    doc.code.extend(Item(fence.start_line, fence.text) for fence in fences)
+    # 字下げコードは、中身が同じでもフェンスやインラインコードと別のものとして比べる(入れ替えを見逃さない)。
+    doc.code.extend(Item(f.start_line, f.text, ("indented", f.text) if f.indented else "") for f in fences)
 
 
 def unwrap_assignment_subject(subject: str, markdown: bool) -> str:
@@ -565,7 +566,7 @@ def collect_line_items(number: int, line: str, doc: Document, markdown: bool, an
 
 
 def collect_sentences(text: str, doc: Document, markdown: bool, analyzer) -> None:
-    for block in measure.extract_blocks(text, markdown=markdown):
+    for block in measure.extract_blocks(text, markdown=markdown, indented_as_body=True):
         for offset, sentence in measure.split_sentences(block.text):
             units = analyzer.units(sentence)
             doc.sentences.append(Sentence(block.line_at(offset), sentence, units,
@@ -577,7 +578,9 @@ def parse_document(text: str, path: str, markdown: bool = True, analyzer=None) -
     doc = Document(path)
     lines = measure.split_lines(text)
     if markdown:
-        body_rows, fences = measure.scan_markdown(lines)
+        # 字下げコードは code でも比べるが、本文の項目と文は v0.26.0 と同じに集める。片方の入力だけで
+        # コードと認識しても、数値の増減が打ち消されないようにする。
+        body_rows, fences = measure.scan_markdown(lines, indented_as_body=True)
         collect_code_blocks(fences, doc)
         source_lines = [(number, raw) for number, raw in body_rows if raw is not None]
     else:

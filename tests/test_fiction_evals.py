@@ -10,7 +10,7 @@ CASES = DATA["cases"]
 class FictionEvalStructureTest(unittest.TestCase):
     def test_version_and_unique_ids(self):
         self.assertEqual(DATA["schema_version"], 1)
-        self.assertEqual(len(CASES), 24)
+        self.assertEqual(len(CASES), 26)
         self.assertEqual(len(CASES), len({c["id"] for c in CASES}))
 
     def test_required_content(self):

@@ -27,7 +27,7 @@ references/kokugo-sources.md)。入力のファイルは変更しない。
   1  検査を終え、--fail-on で指定した水準以上の指摘がある
   2  引数・入力ファイル・用語集・規則データの不備で、検査を完了できなかった
 
-保護するもの(Markdown): YAML frontmatter、fenced code block、インラインコード、URL とリンク先、
+保護するもの(Markdown): YAML frontmatter、fenced code block、リスト内の字下げコード、インラインコード、URL とリンク先、
 ブロッククォート、HTML コメントとタグ、<!-- kokugo-ignore-start --> から <!-- kokugo-ignore-end --> まで。
 固有名詞・専門用語は自動では識別しない。--glossary に書いた語(protect:)と、kokugo-ignore で除外する。
 

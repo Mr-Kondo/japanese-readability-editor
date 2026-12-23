@@ -1135,5 +1135,47 @@ class RolesTest(unittest.TestCase):
             self.assertIn("roles: 0 missing, 0 added", out)
 
 
+class ListIndentedCodeTest(unittest.TestCase):
+    def test_changes_in_list_indented_code_are_reported_as_code(self):
+        result = run("- 手順\n\n      limit = 30\n", "- 手順\n\n      limit = 45\n")
+        self.assertEqual(texts(result["numbers"]["missing"]), ["30"])  # 本文の比較は、v0.26.0 と同じく行う
+        self.assertEqual(texts(result["code"]["missing"]), ["limit = 30"])
+        self.assertEqual(texts(result["code"]["added"]), ["limit = 45"])
+
+    def test_unchanged_list_indented_code_has_no_pointers(self):
+        text = "- 手順\n\n      limit = 30\n"
+        result = run(text, text)
+        for kind in compare.ITEM_KINDS:
+            self.assertEqual(result[kind], {"missing": [], "added": []}, kind)
+
+    def test_indented_code_and_a_fence_are_not_interchangeable(self):
+        for fenced in ("x = 45", "      x = 45", "\0x = 45"):
+            with self.subTest(fenced):
+                before = f"- 手順\n\n      x = 30\n\n~~~\n{fenced}\n~~~\n"
+                after = before.replace("30", "99").replace("45", "30").replace("99", "45")
+                self.assertNotEqual(run(before, after)["code"], {"missing": [], "added": []})
+
+    def test_a_fence_still_matches_the_same_inline_code(self):
+        before = "設定名は `option` です。\n既定の `option` を使います。\n"
+        after = "設定名は次のとおりです。\n\n~~~text\n`option`\n~~~\n既定の `option` を使います。\n"
+        self.assertEqual(run(before, after)["code"], {"missing": [], "added": []})
+
+    def test_a_number_in_code_does_not_hide_a_removed_number_in_the_text(self):
+        before = "- 受け付ける件数の上限は、\n  30件です。\n\n      # 30件まで\n"
+        after = "- 受け付ける件数には、\n上限があります。\n\n      # 30件まで\n"  # 後ろは継続行のあとで、認識しない
+        self.assertEqual(texts(run(before, after)["numbers"]["missing"]), ["30件"])
+
+    def test_code_recognized_on_one_side_only_changes_code_alone(self):
+        result = run("- 手順は\n次のとおり。\n\n      limit = 30\n", "- 手順は次のとおり。\n\n      limit = 30\n")
+        self.assertEqual(texts(result["code"]["added"]), ["limit = 30"])
+        for kind in compare.ITEM_KINDS:
+            if kind != "code":
+                self.assertEqual(result[kind], {"missing": [], "added": []}, kind)
+
+    def test_the_list_marker_width_does_not_change_indented_code(self):
+        result = run("- 手順\n\n      x = 30\n", "1. 手順\n\n       x = 30\n")
+        self.assertEqual(result["code"], {"missing": [], "added": []})
+
+
 if __name__ == "__main__":
     unittest.main()

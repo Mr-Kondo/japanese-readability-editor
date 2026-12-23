@@ -9,7 +9,7 @@
 長いほうが正確な文章もある。短い文も、緩急のために残してよい。数値を満たすためだけの
 機械的な分割や連結はしない。
 
-解析から可能な範囲で除くもの: fenced code block、YAML frontmatter、URL、Markdown の記号。
+解析から可能な範囲で除くもの: fenced code block、リスト内の字下げコード、YAML frontmatter、URL、Markdown の記号。
 Markdown のリンクは表示テキストだけを残す。見出し・表・水平線も文章ではないので除く。
 Markdown として扱うのは既定で拡張子が .md .markdown .mdx .mkd のファイルと標準入力である。
 
@@ -234,6 +234,7 @@ class FencedBlock:
     start_line: int
     end_line: int
     text: str
+    indented: bool = False  # フェンスではなく、字下げのコード
 
 
 def _columns(prefix: str) -> int:
@@ -334,22 +335,129 @@ def _parse_new_containers(
     return remainder, (marker, info, len(indent))
 
 
-def scan_markdown(lines: List[str]) -> Tuple[List[Tuple[int, Optional[str]]], List[FencedBlock]]:
-    """Return visible source rows and fenced blocks with 1-based, end-exclusive lines."""
+# HTML タグの行。コメントと自動リンクは含めない
+_HTML_LINE_RE = re.compile(r"^ {0,3}</?[A-Za-z][A-Za-z0-9-]*(?=[\s>]|/>|$)")  # <docs/x> はタグではない
+_HTML_REST_RE = re.compile(  # 空行をまたいで続きうる HTML。終わりは追わず、そこから後は字下げコードと判定しない
+    r"^ {0,3}<(?:(?i:pre|script|style|textarea)(?=[ \t>]|$)|\?|!\[CDATA\[|![A-Za-z])"  # CDATA は大文字だけ
+)
+
+
+_EMPTY_ITEM_RE = re.compile(r"^ {0,3}(?:[-+*]|[0-9]{1,9}[.)])[ \t]*$")
+_BLOCK_START_RE = re.compile(  # 区切り線の間は、半角の空白とタブだけ(RULE_RE の \s は全角空白にも一致する)
+    r" {0,3}(?:>|#{1,6}(?:[ \t]|$)|~~~|`{3,}[^`]*$|([-*_])(?:[ \t]*\1){2,}[ \t]*$)"
+)
+_OUTER_MARKER_RE = re.compile(r" ?(?:> {0,2})*(?![ >])")  # 引用記号を除いて、行頭から1字以内で始まる
+_QUOTE_BLANK_RE = re.compile(r"(?: ?>(?: {0,2}>)*)?[ \t]*")  # 空行と、引用の記号だけの行(字下げは1字まで)
+_FENCE_START_RE = re.compile(r"[ \t]*(?:~~~|`{3,}[^`]*$)")  # 深さを問わず、フェンスの開始になりうる行
+_MANY_MARKERS_RE = re.compile(r"[ \t]*(?:(?:>|(?:[-+*]|[0-9]{1,9}[.)])(?=[ \t]))[ \t]*){32}")  # 記号を1つ読むごとに行全体を照合するので、二次の時間になる
+
+
+def _starts_block(remainder: str) -> bool:
+    """段落を中断して囲みを閉じる行(引用、項目、見出し、区切り線、フェンス)か。"""
+    if _BLOCK_START_RE.match(remainder):
+        return True
+    return _list_item_details(remainder) is not None
+
+
+def _blank_before(lines: List[str], index: int, containers: List[Tuple[str, int]]) -> bool:
+    """直前の行が、同じ囲みの中の空行か(引用の「>」だけの行も含む)。"""
+    if index == 0:
+        return False
+    matched, remainder = _match_containers(lines[index - 1].expandtabs(4), containers)
+    return matched == len(containers) and not remainder.strip(" \t")
+
+
+def _after_columns(line: str, columns: int) -> str:
+    """タブを4桁の位置まで広げて数えた、先頭の columns 桁を取り除く。中のタブは、そのまま残す。"""
+    if "\t" not in line:
+        return line[columns:]
+    width = 0
+    for index, char in enumerate(line):
+        if width >= columns:
+            return " " * (width - columns) + line[index:]
+        width += 4 - width % 4 if char == "\t" else 1
+    return " " * max(0, width - columns)
+
+
+def _prefix_columns(expanded: str, containers: List[Tuple[str, int]]) -> int:
+    """その行で、囲みの記号と字下げが占める桁数。空行は、足りない字下げを数えない。"""
+    rest = expanded
+    for kind, indent in containers:
+        if kind == "quote":
+            rest = _consume_container_prefix(rest, (kind, indent)) or ""
+        else:
+            rest = rest[indent:]
+    return len(expanded) - len(rest)
+
+
+def _indented_code(lines: List[str], start: int, containers: List[Tuple[str, int]]) -> Tuple[int, str]:
+    """字下げコードの終わり(排他)と中身。途中の空行は含め、末尾の空行は含めない。
+
+    中身は、囲みの記号と4桁の字下げを除く。リストの記号の幅が違うだけなら、同じ中身になる。
+    """
+    content: List[str] = []
+    end = start
+    for index in range(start, len(lines)):
+        expanded = lines[index].expandtabs(4)
+        matched, remainder = _match_containers(expanded, containers)
+        if matched < len(containers):
+            break
+        if remainder.strip(" \t"):
+            if not remainder.startswith("    "):
+                break
+            end = index + 1
+        # 空行の、字下げより後の空白も中身。囲みの幅は行ごとに違うので、行ごとに数える。
+        content.append(_after_columns(lines[index], _prefix_columns(expanded, containers) + 4))
+    return end, "\n".join(content[: end - start])
+
+
+def scan_markdown(
+    lines: List[str], indented_as_body: bool = False
+) -> Tuple[List[Tuple[int, Optional[str]]], List[FencedBlock]]:
+    """Return visible source rows and code blocks (fences and list-indented code) with 1-based, end-exclusive lines.
+
+    indented_as_body は、字下げコードの行を本文の行にも残す(比較が、本文の数値を打ち消さないため)。
+    """
     body_rows: List[Tuple[int, Optional[str]]] = []
     fences: List[FencedBlock] = []
     start = _skip_frontmatter(lines)
     comment = False
+    comment_depth = 0  # 開いたコメントが行頭から始まるとき、この深さの囲みが残る限り、中の行は HTML や項目に数えない
     containers: List[Tuple[str, int]] = []
     paragraph_open = False
+    # HTML の中は字下げコードにしない。走査の囲みは Markdown と一致しないので、開いているかもしれない HTML は長めに数える。
+    html_rest = False  # <pre> などの行があったら、そこから後は判定しない
+    html_blank = False  # 次の空行(空白だけの行)まで続く HTML。引用の > だけの行は数えない
+    lazy = False  # 字下げを省いた継続行のあと。走査は囲みを閉じるが Markdown では開いたままなので、Markdown も必ず閉じる行まで認識しない
+    quote_lazy = 0  # 同じく、引用を閉じた場合の、閉じた引用の深さ(いちばん浅いもの)。それより浅い空行まで認識しない
+    indented: List[Tuple[int, int, str]] = []  # 字下げコードの開始・終了・中身。走査の状態は変えず、最後に本文から移す
     index = start
+    indented_marker = bool(lines) and lines[0].strip() == "---" and not lines[0].startswith("---")
+    if indented_marker or any("<!--" in line for line in lines[:start]):
+        html_rest = True  # 字下げした --- は frontmatter ではなく、読み飛ばした範囲の <!-- は後ろへ続きうる
+
+    def note_html(text: str) -> None:
+        nonlocal html_rest, html_blank
+        if lazy or quote_lazy:
+            text = text.lstrip(" \t")  # 遅れて続く行のあとは、走査の囲みが浅く、字下げが Markdown より深く見える
+        html_rest = html_rest or bool(_HTML_REST_RE.match(text))
+        html_blank = html_blank or bool(_HTML_LINE_RE.match(text))
 
     while index < len(lines):
         raw = lines[index]
         number = index + 1
         expanded = raw.expandtabs(4)
         matched, remainder = _match_containers(expanded, containers)
+        if not raw.strip(" \t"):
+            html_blank = False
         if matched < len(containers):
+            if (remainder.strip(" \t") and not _blank_before(lines, index, containers)
+                    and not _starts_block(remainder)):  # 段落を中断する行は、Markdown でも必ず囲みを閉じる
+                if containers[matched][0] == "quote":
+                    closed = sum(kind == "quote" for kind, _ in containers[: matched + 1])
+                    quote_lazy = min(quote_lazy or closed, closed)
+                else:
+                    lazy = True
             del containers[matched:]
             paragraph_open = False
         else:
@@ -358,15 +466,54 @@ def scan_markdown(lines: List[str]) -> Tuple[List[Tuple[int, Optional[str]]], Li
                 for kind, indent in containers[:matched]
             ]
         if comment:
+            in_code = indented and index < indented[-1][1]  # 字下げコードの中の行は、何も開かない
+            if len(containers) < comment_depth and not in_code:  # 項目や引用が終われば、Markdown では中の行が HTML や項目になる
+                if _MANY_MARKERS_RE.match(remainder):
+                    html_rest = True  # 記号が32個以上並ぶ行は解析せず、以後は判定しない
+                else:
+                    nested = list(containers)
+                    inner = _parse_new_containers(remainder, nested, allow_empty_list=True)[0]
+                    lazy = lazy or len(nested) > len(containers)  # 走査は中で開く項目や引用を追わないので、次の項目まで認識しない
+                    note_html(inner)
+                    if _FENCE_START_RE.match(inner):
+                        html_rest = True  # Markdown はここでフェンスを開きうる。走査は追わないので、以後は判定しない
             if "-->" in raw:
                 comment = False
             index += 1
             continue
+        # 字下げ1字以内の行が、空行(引用の中の空行を含む)の直後にあるか段落を中断するなら、Markdown でも古い囲みはすべて閉じている
+        if lazy or quote_lazy:
+            outer = _OUTER_MARKER_RE.match(expanded)
+            rest = expanded[outer.end():] if outer else ""
+            if rest.strip(" \t") and (_QUOTE_BLANK_RE.fullmatch(lines[index - 1].expandtabs(4)) or _starts_block(rest)):
+                lazy, quote_lazy = False, 0
+        # 閉じた引用より浅い空行で、引用は Markdown でも閉じる。同じ深さの > の行は、再開した同じ引用かもしれない
+        if not remainder.strip(" \t") and raw.count(">") < quote_lazy:
+            quote_lazy = 0
+        # 項目の中の、空行の直後の、項目の本文の位置から4桁以上字下げした行はコード(囲みを開く行と、段落の継続行は対象外)。
+        if (not html_rest and not html_blank and not lazy and not quote_lazy
+                and remainder.startswith("    ") and remainder.strip(" \t")
+                and any(kind == "list" for kind, _ in containers)
+                and (not indented or index >= indented[-1][1])
+                and _blank_before(lines, index, containers)):
+            indented.append((index, *_indented_code(lines, index, containers)))
         remainder, candidate = _parse_new_containers(
             remainder, containers, allow_empty_list=not paragraph_open
         )
-        if candidate is None and "<!--" in raw and "-->" not in raw.split("<!--", 1)[1]:
+        # 開かなかった空の項目は、Markdown では開きうる(見出しの下線の場合も区別せず、安全側に倒す)
+        if _EMPTY_ITEM_RE.match(remainder):
+            lazy = True
+        if "<" in remainder:
+            note_html(remainder)
+        opens_comment = candidate is None and "<!--" in raw and "-->" not in raw.split("<!--", 1)[1]
+        if (html_blank or lazy or quote_lazy) and (opens_comment or candidate is not None):
+            html_rest = True  # HTML の中や継続行のあとで開くコメントやフェンスは、Markdown と対応が取れない
+        if opens_comment:
             comment = True
+            # 段落の途中のコメントは、中を Markdown が読むので、HTML と項目に数える。遅れて続く行のあとと、
+            # 1行で閉じる <!--> も同じ。
+            real = not (lazy or quote_lazy or "<!-->" in raw or "<!--->" in raw)
+            comment_depth = len(containers) + (0 if real and re.match(r" {0,3}<!--", remainder) else 1)
             paragraph_open = False
             body_rows.append((number, None))
             index += 1
@@ -409,6 +556,13 @@ def scan_markdown(lines: List[str]) -> Tuple[List[Tuple[int, Optional[str]]], Li
             ]
         index += 1
 
+    if indented:
+        if not indented_as_body:
+            starts = {first + 1 for first, _, _ in indented}
+            covered = {number for first, end, _ in indented for number in range(first + 2, end + 1)}
+            body_rows = [(number, None if number in starts else row) for number, row in body_rows if number not in covered]
+        fences += [FencedBlock(first + 1, end + 1, text, indented=True) for first, end, text in indented]
+        fences.sort(key=lambda fence: fence.start_line)
     return body_rows, fences
 
 
@@ -429,7 +583,7 @@ def is_boundary_line(line: str) -> bool:
     )
 
 
-def extract_blocks(text: str, markdown: bool = True) -> List[Block]:
+def extract_blocks(text: str, markdown: bool = True, indented_as_body: bool = False) -> List[Block]:
     lines = split_lines(text)
     builder = _BlockBuilder()
 
@@ -443,7 +597,7 @@ def extract_blocks(text: str, markdown: bool = True) -> List[Block]:
         builder.flush()
         return builder.blocks
 
-    for number, raw in markdown_lines(lines):
+    for number, raw in scan_markdown(lines, indented_as_body)[0]:
         if raw is None:
             builder.flush()
             continue
