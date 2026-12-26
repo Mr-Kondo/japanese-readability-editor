@@ -15,7 +15,7 @@
 | `verify_preservation.py` | C の保存の検証(`SKILL.md` の「Paragraph-only の手順」) | `verify_preservation.py --strict before.md after.md` | 一致したか、違う位置 | 0=一致、1=不一致、2=読めない |
 | `check_fiction.py` | D の文字数・括弧・指定文字列の検査([fiction-checks.md](fiction-checks.md)) | `check_fiction.py FILE [--settings FILE] [--json]` | 候補の一覧 | fiction-checks.md を参照 |
 | `make_feedback.py` | 利用者が結果の問題を報告したいと言ったときだけ([feedback.md](feedback.md)) | feedback.md を参照 | フィードバック票(JSON)の保存と標準出力、保存先の表示 | 0=保存した、2=入力・保存の誤り |
-| `make_change_report.py` | モード B の推敲後は自動。ほかは記録を求められたとき([change-report.md](change-report.md)) | change-report.md を参照 | 本文を含まない選択式の記録(JSON)の保存と標準出力、保存先の表示 | 0=保存した、2=入力・保存の誤り |
+| `make_change_report.py` | 利用者が変更記録の作成や保存を明示的に求めたときだけ([change-report.md](change-report.md)) | change-report.md を参照 | 本文を含まない選択式の記録(JSON)の保存と標準出力、保存先の表示 | 0=保存した、2=入力・保存の誤り |
 | `input_guard.py` | 入力ファイルを読む各スクリプトの、読み先の検査。直接実行しない | - | 読まないときの理由(標準エラー) | 読まないとき 2 |
 | `feedback_storage.py` | `make_feedback.py` と `make_change_report.py` の保存処理。直接実行しない | - | 新規の JSON ファイル | - |
 | `skill_info.py` | 版や実行環境を尋ねられたとき、問題の報告票を作るとき(通常の依頼では実行しない) | `skill_info.py --model <モデル名>` | 版・OS・アプリ・モデル・日付の JSON(標準出力)と、保存先 `~/.agents/skill-env/<スキル名>.json`(標準エラーの `save_to`)。JSON を保存するのは実行した側。`--version` は1行 | 0=出した |
@@ -28,7 +28,7 @@
 
 ## 書き換えの照合(compare_rewrite.py)
 
-スクリプトを実行できる環境では、書き換える前の文章を、対象と別のディレクトリ(一時ディレクトリなど)へ保存しておき、下のコマンドで照合の候補を挙げる。終わったら、その保存先を削除する。この Skill のコマンドは `python3` で書いている。動かなければ `python` で実行する(Windows など)。コマンドの `scripts/` などの相対パスは、この Skill のフォルダ(`SKILL.md` があるフォルダ)からの相対パスで、作業ディレクトリからのものではない。実行するときは、Skill のフォルダの絶対パスを前に付ける。
+スクリプトを実行できる環境では、書き換える前の文章を、対象と別のディレクトリ(一時ディレクトリなど)へ保存しておき、下のコマンドで照合の候補を挙げる。照合の後、比較用の一時ファイルを削除する。利用者が変更記録を明示的に求めた場合は、保存の試行が終わってから削除する。この Skill のコマンドは `python3` で書いている。動かなければ `python` で実行する(Windows など)。コマンドの `scripts/` などの相対パスは、この Skill のフォルダ(`SKILL.md` があるフォルダ)からの相対パスで、作業ディレクトリからのものではない。実行するときは、Skill のフォルダの絶対パスを前に付ける。
 
 ```bash
 python3 scripts/compare_rewrite.py before.md after.md

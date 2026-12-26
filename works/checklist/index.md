@@ -13,3 +13,4 @@
 | 009  | [unify-japanese-documents](009-unify-japanese-documents.md)             | 開発文書を日本語へ統一し、共通配置へ移す作業             |
 | 010  | [upstream-improvements](010-upstream-improvements.md)                   | 上流由来の3件の改善の検証、実装、配布                    |
 | 011  | [list-indented-code](011-list-indented-code.md)                         | リスト内の字下げコードと小説の移動時刻ケースの実装と配布 |
+| 012  | [change-report-opt-in](012-change-report-opt-in.md)                     | E004 の修正と配布、監査、Windows での更新確認            |
