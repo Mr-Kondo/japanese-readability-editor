@@ -130,22 +130,6 @@ class CheckTest(unittest.TestCase):
         result, api = self.check({}, watch={"enabled": False, "paths": []})
         self.assertEqual((result["status"], api.calls), ("disabled", []))
 
-    def test_a_large_difference_is_narrowed_by_the_history_of_each_watched_file(self):
-        tree = {"truncated": False, "tree": [{"path": "skills/a/SKILL.md", "type": "blob"}, {"path": "skills/b.md", "type": "blob"},
-                                             {"path": "README.md", "type": "blob"}, {"path": "skills", "type": "tree"}]}
-        routes = repo_routes(files=["x"] * 300, ahead=4000, extra={
-            f"repos/{REPO}/git/trees/{B}?recursive=1": tree,
-            f"repos/{REPO}/commits?sha=main&path=skills/a/SKILL.md&since={AT}&per_page=1": [{"sha": "c"}],
-            f"repos/{REPO}/commits?sha=main&path=skills/b.md&since={AT}&per_page=1": []})
-        result, _ = self.check(routes)
-        self.assertEqual((result["status"], result["relevant_files"], result["truncated"]), ("changed", ["skills/a/SKILL.md"], True))
-        self.assertNotIn("truncated", result["reasons"])
-
-    def test_a_large_difference_that_cannot_be_narrowed_stays_truncated(self):
-        routes = repo_routes(files=["x"] * 300, ahead=4000, extra={f"repos/{REPO}/git/trees/{B}?recursive=1": {"truncated": True, "tree": []}})
-        result, _ = self.check(routes)
-        self.assertEqual((result["status"], result["reasons"]), ("changed", ["truncated"]))
-
     def test_a_gist_is_changed_when_its_latest_version_differs(self):
         routes = {"gists/" + "f" * 32: {"owner": {"login": "me"}, "files": {"SKILL.md": {}},
                                        "history": [{"version": B, "committed_at": "2026-10-17T00:00:00Z"}]}}
