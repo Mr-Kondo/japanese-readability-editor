@@ -36,7 +36,7 @@ OpenCode と Hermes Agent は、2026-10-31 の利用者の指定により定期�
 ## コマンド
 
 ```bash
-python3 tools/upstream_watch.py check [--only ID ...] [--json FILE]       # 読み取りのみ。gh が要る
+python3 tools/upstream_watch.py check [--only ID ...] [--json FILE]       # 読み取りのみ。gh と補完用の git が要る
 python3 tools/upstream_watch.py notify --report FILE --execute             # 追跡 Issue を作る（--execute なしは何も作らない）
 python3 tools/upstream_watch.py mark-reviewed ID --ref REF --review docs/upstream/reviews/ID-REF.md
 python3 tools/upstream_watch.py add ID --repo OWNER/NAME --role rule-source --paths 'skills/**' [--at ISO | --sha SHA] [--license SPDX]
@@ -44,7 +44,10 @@ python3 tools/upstream_watch.py add ID --repo OWNER/NAME --role rule-source --pa
 
 - `check` は、取得に失敗した参考先を「更新なし」にしません（`error`、終了コード 2）。基準のコミットが消えていれば `baseline_missing` です。
 - Gist は、認証なしで取得します（Actions の `GITHUB_TOKEN` は Gist を読めず、HTTP 403 になるため）。公開の Gist だけが対象で、認証なしの API の上限（1 時間に 60 回）は、週に1回の確認には足ります。
-- 大きな差（compare が切れるとき）は、監視パスに当たるファイルを1つずつ、基準の時刻以降の変更として調べ直します。基準のあとに消えたファイルは見ません。決められなければ `truncated` として報告します。
+- 比較 API が上限に達したときは、確認済み基準と最新コミットの再帰 Git ツリーを照合する。監視パスの追加、削除、モードや SHA の変更を検出し、比較 API から得たパスに加える。
+- 再帰ツリーが打ち切られた側は、監視パターンに当たる可能性があるディレクトリだけを、同じコミットから非再帰で取得する。取得はルートを含めて片側60件まで。
+- 非再帰でも打ち切りや件数上限で取得しきれないときは、公開 HTTPS で同じ2コミットを一時リポジトリに取得する。チェックアウトせず、監視パスの差を Git で調べる。
+- Git の取得や照合に失敗した場合は、比較 API から得たパスを残して警告する。この場合と監視パターンが未指定の場合は、未完了を `reasons` の `truncated` で示す。結果の `truncated` フィールドは、比較 API が上限に達したことを表す。
 - `mark-reviewed` は、確認の記録がリポジトリの中に実在し、基準（`REF` か短い SHA）に触れているときだけ、基準を進めます。
 - `add` は、現在の先頭（または `--at` 以前、`--sha`）を基準にして、ライセンスを取得して記録します。ライセンスがないと、監視しない設定で登録します。
 
@@ -93,7 +96,7 @@ CI（週に1回）が段階 1 までを行います。段階 3 までの解析�
 
 `tools/upstream_watch.py` は、このプロジェクトの記述を持ちません。登録簿だけを読みます。
 
-1. `tools/upstream_watch.py` と `.github/workflows/upstream-watch.yml` を、対象のリポジトリへ写す（標準ライブラリと `gh` だけで動く）。
+1. `tools/upstream_watch.py` と `.github/workflows/upstream-watch.yml` を対象リポジトリへ写す。実行には `gh` と補完用の `git` が必要。Python は標準ライブラリだけで動く。
 2. 空の登録簿 `{"schema_version": 1, "sources": []}` を `docs/upstream/sources.json` に置く（場所は `--sources` で変えられる）。
 3. 参考にしたリポジトリを `add` で登録する。基準は、「今、確認を終えた」時点にする。過去に確認していたなら、`--at` でその時点を指定する。
 4. `docs/upstream/reviews/` に確認の記録を残し、`mark-reviewed` で基準を進める運用にする。

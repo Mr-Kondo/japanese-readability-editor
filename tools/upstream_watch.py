@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""参考にしたリポジトリの更新を確認する開発用ツール。ネットワークを使う(gh api)。配布物(ZIP)には入らない。
+"""参考にしたリポジトリの更新を確認する開発用ツール。ネットワークを使う(gh api、補完時は git)。配布物(ZIP)には入らない。
 
     upstream_watch.py check   [--only ID ...] [--json FILE]             各参考先の更新を調べる(読み取りのみ)
     upstream_watch.py notify  --report FILE [--repo OWNER/NAME] [--execute]   更新のあった参考先の追跡 Issue を作る
@@ -24,6 +24,7 @@ import argparse
 import datetime
 import fnmatch
 import json
+import os
 import re
 import subprocess
 import sys
@@ -32,6 +33,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 sys.dont_write_bytecode = True
 ROOT = Path(__file__).resolve().parent.parent
@@ -47,8 +49,8 @@ SHA_RE = re.compile(r"[0-9a-f]{40}")
 AT_RE = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z")
 CONTROL_RE = re.compile("[\x00-\x1f\x7f-\x9f\u2028-\u202e\u2066-\u2069]")
 COMPARE_FILE_CAP, COMPARE_COMMIT_CAP = 300, 250  # ページ指定なしの compare が返す上限
+MAX_NONRECURSIVE_TREE_REQUESTS = 60  # 片側のルートを含む
 ISSUE_FILE_LIMIT = 30
-MAX_PATH_QUERIES = 60  # 大きな差の調べ直しで、1つの参考先に使う問い合わせの上限
 LABEL = "upstream"
 MAX_REVIEW_BYTES = 1_000_000
 
@@ -220,26 +222,112 @@ def license_name(meta: dict) -> str:
 
 # ---- check -----------------------------------------------------------------
 
-def changed_since(repo: str, branch: str, head_sha: str, patterns: list, at: str, api):
-    """compare が切れる大きな差で、監視パスに当たるファイルのうち、時刻 at 以降に変更されたものを返す。決められなければ None。
+def tree_entries(tree: dict) -> list | None:
+    entries, truncated = tree["tree"], tree["truncated"]
+    if not isinstance(entries, list) or not isinstance(truncated, bool):
+        raise ValueError("Git ツリーの応答形式が不正")
+    return None if truncated else entries
 
-    shortcut: 先頭に残るファイルだけを調べる(基準のあとに消えたファイルは見ない)。パターンが空、ファイルが多すぎる、
-    木が切れているときは None を返し、呼び出し側が truncated として報告する。
-    """
+
+def tree_items(entries: list, prefix: str | None = None):
+    for entry in entries:
+        path, kind = entry["path"], entry["type"]
+        if not isinstance(path, str) or kind not in ("blob", "commit", "tree"):
+            raise ValueError("Git ツリーのパスまたは種別が不正")
+        if prefix is not None:
+            if path in ("", ".", "..") or "/" in path:
+                raise ValueError("非再帰 Git ツリーのパスが不正")
+            path = prefix + path
+        yield path, kind, entry
+
+
+def tree_signature(entry: dict) -> tuple[str, str]:
+    mode, object_sha = entry["mode"], entry["sha"]
+    if not isinstance(mode, str) or not isinstance(object_sha, str):
+        raise ValueError("Git ツリーのモードまたは SHA が不正")
+    return mode, object_sha
+
+
+def walk_watched_tree(endpoint: str, sha: str, patterns: list, api) -> dict[str, tuple[str, str]] | None:
+    """監視範囲だけを非再帰で取得する。打ち切りや取得上限で未完了なら None。"""
+    prefixes = [(re.split(r"[*?\[]", pattern, maxsplit=1)[0], pattern) for pattern in patterns]
+    pending = [("", sha)]
+    paths = {}
+    for _ in range(MAX_NONRECURSIVE_TREE_REQUESTS):
+        prefix, tree_sha = pending.pop()
+        entries = tree_entries(api.get(f"{endpoint}/{tree_sha}"))
+        if entries is None:
+            return None
+        for path, kind, entry in tree_items(entries, prefix):
+            if kind != "tree":
+                if relevant(path, patterns):
+                    paths[path] = tree_signature(entry)
+                continue
+            child_prefix = path + "/"
+            # fnmatchcase のワイルドカードはスラッシュをまたいで一致し得る。
+            if any(literal.startswith(child_prefix) or
+                   (literal != pattern and child_prefix.startswith(literal)) for literal, pattern in prefixes):
+                child_sha = entry["sha"]
+                if not isinstance(child_sha, str) or not SHA_RE.fullmatch(child_sha):
+                    raise ValueError("子 Git ツリーの SHA が不正")
+                pending.append((child_prefix, child_sha))
+        if not pending:
+            return paths
+    return None
+
+
+def watched_tree(repo: str, sha: str, patterns: list, api) -> dict[str, tuple[str, str]] | None:
+    """監視対象のパスとそのモード・オブジェクトSHAを返す。補完できなければ None。"""
+    endpoint = f"repos/{repo}/git/trees"
+    entries = tree_entries(api.get(f"{endpoint}/{sha}?recursive=1"))
+    if entries is None:
+        return walk_watched_tree(endpoint, sha, patterns, api)
+    paths = {}
+    for path, kind, entry in tree_items(entries):
+        if kind != "tree" and relevant(path, patterns):
+            paths[path] = tree_signature(entry)
+    return paths
+
+
+def changed_in_trees(repo: str, base_sha: str, head_sha: str, patterns: list, api) -> list[str] | None:
+    """比較が打ち切られたとき、固定ツリー間の監視パスの差を返す。補完できなければ None。"""
     if not patterns:
         return None
-    tree = api.get(f"repos/{repo}/git/trees/{head_sha}?recursive=1")
-    if tree.get("truncated"):
+    base = watched_tree(repo, base_sha, patterns, api)
+    head = watched_tree(repo, head_sha, patterns, api)
+    if base is None or head is None:
         return None
-    paths = [e["path"] for e in tree.get("tree", []) if e.get("type") == "blob" and relevant(e["path"], patterns)]
-    if len(paths) > MAX_PATH_QUERIES:
-        return None
-    changed = []
-    for path in paths:
-        commits = api.get(f"repos/{repo}/commits?sha={quote(branch)}&path={quote(path)}&since={at}&per_page=1")
-        if commits:
-            changed.append(path)
-    return changed
+    return sorted(path for path in base.keys() | head.keys() if base.get(path) != head.get(path))
+
+
+def git_tree_changes(repo: str, base_sha: str, head_sha: str, patterns: list) -> list[str]:
+    """公開上流の固定コミットから、監視パスの差を取得する。"""
+    if not REPO_RE.fullmatch(repo) or any(part in (".", "..") or part.startswith("-") for part in repo.split("/")):
+        raise ValueError("監視先のリポジトリ名が不正")
+    if not all(isinstance(sha, str) and SHA_RE.fullmatch(sha) for sha in (base_sha, head_sha)):
+        raise ValueError("比較するコミットの SHA が不正")
+
+    with TemporaryDirectory() as directory:
+        env = {key: value for key, value in os.environ.items()
+               if not key.startswith("GIT_") and key not in ("SSH_ASKPASS", "NETRC", "GH_TOKEN", "GITHUB_TOKEN")}
+        env.update(HOME=directory, XDG_CONFIG_HOME=directory, GIT_CONFIG_NOSYSTEM="1",
+                   GIT_CONFIG_GLOBAL=os.devnull, GIT_TERMINAL_PROMPT="0")
+
+        def git(*args):
+            return subprocess.run(
+                ["git", "--git-dir", directory, "-c", "protocol.allow=never", *args],
+                cwd=directory, env=env, check=True, capture_output=True, timeout=120,
+            ).stdout
+
+        git("init", "--bare", "--template=", "--object-format=sha1")
+        git("-c", "protocol.https.allow=always", "-c", "credential.helper=",
+            "-c", f"core.hooksPath={os.devnull}", "fetch",
+            "--depth=1", "--filter=blob:none", "--no-tags", "--no-recurse-submodules",
+            "--", f"https://github.com/{repo}.git", base_sha, head_sha)
+        paths = git("diff-tree", "--no-commit-id", "-r", "--no-renames", "--ignore-submodules=none",
+                    "--no-ext-diff", "--no-textconv", "--name-only", "-z",
+                    f"{base_sha}^{{commit}}", f"{head_sha}^{{commit}}", "--").decode("utf-8").split("\0")
+    return sorted(path for path in paths if path and relevant(path, patterns))
 
 
 def inspect_repo(source: dict, api, result: dict) -> None:
@@ -269,13 +357,17 @@ def inspect_repo(source: dict, api, result: dict) -> None:
         patterns = source["watch"].get("paths", [])
         names = [f["filename"] for f in files if touches(f, patterns)]
         if len(files) >= COMPARE_FILE_CAP or result["ahead_by"] > COMPARE_COMMIT_CAP:
-            # compare が切れる(大きな差)ときは、監視パスに当たるファイルを1つずつ、基準の時刻以降の変更で調べ直す。
             result["truncated"] = True
-            narrowed = changed_since(repo, meta["default_branch"], head["sha"], patterns, reviewed["at"], api)
-            if narrowed is None:
+            tree_changes = changed_in_trees(repo, reviewed["sha"], head["sha"], patterns, api)
+            if tree_changes is None and patterns:
+                try:
+                    tree_changes = git_tree_changes(repo, reviewed["sha"], head["sha"], patterns)
+                except (OSError, subprocess.SubprocessError, ValueError):
+                    result["warnings"].append("Git でも監視パスの照合を完了できなかった")
+            if tree_changes is None:
                 result["reasons"].append("truncated")
             else:
-                names = narrowed
+                names = list(dict.fromkeys(names + tree_changes))
         result["relevant_files"] = [clean(name) for name in names]
         result["relevant_count"] = len(names)
         if names:
