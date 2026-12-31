@@ -1,6 +1,6 @@
 # 上流由来の取り込み(2026年12月31日)の作業
 
-現在地: 段階3。実装し、文書と版を直す。
+現在地: 段階3。実装と文書の直しを終え、レビューを受ける。
 記録: [作業記録012](../records/012-upstream-intake-20261231.md)、計画: [計画004](../implementation-plan/004-upstream-intake-20261231.md)
 
 ## 要点
@@ -59,7 +59,7 @@
   - `test_losing_a_question_request_is_reported`: 依頼が減る4例。
   - `test_rewrites_between_request_forms_change_no_marker`: 差がない10例。
 - [x] `python3 -m unittest discover -s tests -p 'test_compare_rewrite.py'` で失敗を確かめる。
-- [ ] 実装して、同じコマンドで通ることを確かめる。
+- [x] 実装して、同じコマンドで通ることを確かめる。
 
 ## Task 2: 打ち消しの形
 
@@ -75,7 +75,7 @@
     - 「ず」と「なし」が並ぶ文は2。形態素の位置が文字数であることを、実物の辞書で確かめる。
   - `SudachiNashiOverlapTest`: 形態素で数えた位置に重なる「なし」は足さない。偽の形態素を使い、辞書なしで実行する。
 - [x] 失敗を確かめる。
-- [ ] 実装して通す。
+- [x] 実装して通す。この Mac には SudachiPy がないので、`SudachiTest` は CI で確かめる。
 
 ## Task 3: 数値の境界の語
 
@@ -97,7 +97,7 @@
   - `test_every_item_kind_is_listed`: `compare_documents` の `missing`・`added` の種別と `ITEM_KINDS` が一致する。
   - `tests/test_review_readability.py`: `bounds` の指摘が集計される。
 - [x] 失敗を確かめる。
-- [ ] 実装して通す。
+- [x] 実装して通す。
 
 ## Task 4: 値が残る欠落の回数
 
@@ -112,15 +112,15 @@
   - `test_missing_items_are_unchanged`: 件数と位置は現行版と同じ。
   - `test_cli_text_shows_counts`: 文字と `--json` の両方。
 - [x] 失敗を確かめる。
-- [ ] 実装して通す。
+- [x] 実装して通す。
 
 ## Task 5: 文書と版
 
-- [ ] 次の文書を直す。行数を増やさない `SKILL.md` を含む。
+- [x] 次の文書を直す。行数を増やさない `SKILL.md` を含む。
   - `SKILL.md`、`references/scripts.md`、`references/readability-rules.md`
   - `docs/scripts.md`、`docs/kokugo.md`、`compare_rewrite.py` 冒頭の種別の一覧
-- [ ] `VERSION` と `docs/change-report-example.json` を 0.28.0 にし、`docs/release-notes/v0.28.0.md` を書く。
-- [ ] `docs/upstream/sources.json` の採否と、設計原則の文書の「参考にしたプロジェクト」を更新する。
+- [x] `VERSION` と `docs/change-report-example.json` を 0.28.0 にし、`docs/release-notes/v0.28.0.md` を書く。
+- [x] `docs/upstream/sources.json` の採否と、設計原則の文書の「参考にしたプロジェクト」を更新する。
 - [ ] `python3 tools/check_all.py` が通る。
 
 ## Task 6: 検証・配布・後片付け

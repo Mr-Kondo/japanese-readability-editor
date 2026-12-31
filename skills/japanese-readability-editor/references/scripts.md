@@ -9,7 +9,7 @@
 
 | スクリプト | 使う場面 | コマンド | 出力 | 終了コード |
 |---|---|---|---|---|
-| `compare_rewrite.py` | B で書き換えた後に、意味が変わった候補を挙げる | `compare_rewrite.py before.md after.md` | 種類ごとの候補(数値・URL・コード・用語の増減、対応する文のない文、否定・推量などの増減、文体)。`--json` で全件、`--max N` で件数を絞る | 0=完了、2=読めない |
+| `compare_rewrite.py` | B で書き換えた後に、意味が変わった候補を挙げる | `compare_rewrite.py before.md after.md` | 種類ごとの候補(数値・URL・コード・用語の増減、数値の境界の語の増減、対応する文のない文、否定・推量などの増減、文体)。`--json` で全件、`--max N` で件数を絞る | 0=完了、2=読めない |
 | `check_kokugo.py` | 国語の表記・用法の検査([kokugo-check.md](kokugo-check.md)) | `check_kokugo.py FILE --profile general-tech` | 規則 ID、位置、該当表記、区分、理由、候補、出典 ID と、検査していない項目(`coverage`)。`--json` あり | 0=指摘なし、1=error あり、2=検査できず |
 | `measure.py` | 長さの計測と、直す候補の箇所の特定 | `measure.py --locate FILE` | 段落・文の長さの候補(ファイル名、行番号、長さ、冒頭)。`--json`、`--extras`、`--max-locate N` あり | 0=完了、2=読めない |
 | `verify_preservation.py` | C の保存の検証(`SKILL.md` の「Paragraph-only の手順」) | `verify_preservation.py --strict before.md after.md` | 一致したか、違う位置 | 0=一致、1=不一致、2=読めない |
@@ -34,7 +34,9 @@
 python3 scripts/compare_rewrite.py before.md after.md
 ```
 
-数値・URL・コード・用語の増減、原文にない担当・役割の語(担当者、管理者など。足された担当の候補で、除く語は `--allow-role 語` で指定する)、対応する元の文がない文、否定・推量・可能・許可・依頼・未定の状態・因果の接続などの表現の増減、文体の変化を示す。判定ではないので、挙がった箇所を上の観点で元の文と見比べる。SudachiPy が入っていれば、否定と文の対応をより正確に判定する。
+数値・URL・コード・用語の増減、原文にない担当・役割の語(担当者、管理者など。足された担当の候補で、除く語は `--allow-role 語` で指定する)、対応する元の文がない文、否定・推量・可能・許可・依頼・未定の状態・因果の接続などの表現の増減、文体の変化を示す。数値の直後にある境界の語(まで・から・以上・超・以下・未満・以内・以降・以前)の増減も、`bounds` として示す。判定ではないので、挙がった箇所を上の観点で元の文と見比べる。SudachiPy が入っていれば、否定と文の対応をより正確に判定する。
+
+`numbers` の `missing` に `(count 2 -> 1)` が付くのは、同じ値が書き換え後にも残る欠落である。2か所の同じ値を1つにまとめた表現でも、片方の項目を削った場合でも付くので、消えた側の文を元の文で確かめる。
 
 出力の `tokenizer` が `regex` なら、SudachiPy が入っていない。利用者の手元ではない、クラウドの実行環境(ChatGPT や Claude のアプリなど)では、SudachiPy を入れて、照合をやり直す。入れるコマンドは `python3 -m pip install sudachipy sudachidict-small` である。
 
