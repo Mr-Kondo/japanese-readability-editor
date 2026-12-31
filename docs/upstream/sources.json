@@ -164,10 +164,10 @@
         ]
       },
       "reviewed": {
-        "ref": "897c4c2",
-        "sha": "897c4c2d4ba6af94e842382c0a1df9fea419e121",
-        "at": "2026-12-28T16:21:25Z",
-        "review": "docs/upstream/reviews/humanizer-897c4c2.md"
+        "ref": "4440bf2",
+        "sha": "4440bf266fc1958ed52729e830c0c9139f6dbfc3",
+        "at": "2026-12-30T14:41:50Z",
+        "review": "docs/upstream/reviews/humanizer-4440bf2.md"
       },
       "adopted": [
         "語の数より、文章の中での働きを見る点(不要な対比、反復する結び、誇張、装飾の類型化)",
