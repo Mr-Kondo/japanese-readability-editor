@@ -2,6 +2,7 @@
 
 ## 要点
 
+- 段階5(配布)まで済んだ。v0.28.0 を公開し、この Mac の導入先5か所を更新した。
 - 段階4(効果検証)は、第3回で Codex とアドバイザーの両方が2点とも AGREE した。必須の指摘は、すべて反映した。
 - 段階4(効果検証)は、旧版との比較の22項目がすべて通った。中止条件には当たらない。
 - 段階3(実装)は、第3回で Codex とアドバイザーの両方が2点とも AGREE した。必須の指摘は、すべて反映した。
@@ -31,6 +32,46 @@ claude -p --model claude-opus-5-6 --effort max --restricted --strict-mcp-config 
 # 第2回から
 codex exec -m gpt-6.2-sol -c model_reasoning_effort="xhigh" --sandbox read-only
 ```
+
+## 段階5: 配布と後片付け
+
+2026年12月31日に、マージ、リリース、この Mac への反映、後片付けを済ませた。
+
+| 項目              | 結果                                                                                                                  |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------- |
+| マージ            | [PR #263](https://github.com/Mr-Kondo/japanese-readability-editor/pull/263) を squash でマージした(`a95c990`)。       |
+| CI                | マージ前の先頭 `1910fc3` と、マージ後の `a95c990` で、Windows の3構成が成功した。                                     |
+| リリース          | [v0.28.0](https://github.com/Mr-Kondo/japanese-readability-editor/releases/tag/v0.28.0) を公開した。添付は3件だった。 |
+| Issue             | 対象の5件(#255〜#257、#259、#260)がマージで閉じた。                                                                   |
+| この Mac の導入先 | 5か所を v0.28.0 に置き換えた。`verify_install.py --strict-source` は、5か所とも OK だった。                           |
+
+### マージと公開
+
+- 自動マージは設定できなかった。必須の確認がすべて済んでいて、待つものがなかった。
+- そのため、CI が通った先頭のコミット(`1910fc3`)を指定して、手動でマージした。
+- `1910fc3` は、レビューで合意した `1bfaf07` に、合意の記録を足したものだった。
+- リリースの実行は、Linux で全テストを通した。この変更を Linux で試したのは、この実行が初めてだった。
+- マージの前に、5件の Issue の表の例を、最終の実装で実行した。結果は、完了条件のとおりだった。
+
+### この Mac への反映
+
+- 導入先は、次の5か所だった。置き換える前は、5か所とも v0.27.1 と一致していた。
+  - `~/.agents/skills`(`~/.gemini/config/skills` と `~/.hermes/skills` は、ここへのリンク)
+  - `~/.claude/skills`
+  - `~/.codex/plugins/cache/japanese-readability-editor/japanese-readability-editor/local/skills`
+  - `~/.gemini/antigravity-cli/skills`
+  - `~/.config/opencode/skills`
+- v0.28.0 のタグを書き出し、置き換える前の内容を退避してから、`rsync` で置き換えた。
+- `verify_install.py --strict-source` は、5か所ともエラー0件、警告0件だった。
+- `diff -rq` と `skill_drift.py` でも、配布物との差は0件だった(`__pycache__` を除く)。
+- アプリが同期する写し(`synced` の下の2か所)は、手で書き換えず、そのままにした。
+- `npx skills` のロックファイルの記録は、更新していない。
+
+### 後片付け
+
+- 作業ブランチは、リモートとローカルの両方で消えた。ローカルの `main` は `a95c990` に進めた。
+- `/tmp` の作業用フォルダーを消した。
+- 検証の記録(`feedback/upstream-intake-20261231/`。Git の管理外)と、導入先の退避は残した。
 
 ## 段階4: 効果検証
 
@@ -486,3 +527,4 @@ codex exec resume -m gpt-6.2-sol -c model_reasoning_effort="xhigh" -c sandbox_mo
 - SudachiPy を使うときの「にもかかわらず」「絶えず監視する」の数え方。除く語と後読みは、正規表現の経路だけに効く。
 - 実際の文章での「〜となるべく」「〜になるべく」の意味の割合。手元の実例は1文である。
 - 実利用での頻度と、モデルが新しい候補をどう扱うか。
+- アプリが同期する写し(`synced` の下の2か所)の版。この作業では、手で書き換えていない。
