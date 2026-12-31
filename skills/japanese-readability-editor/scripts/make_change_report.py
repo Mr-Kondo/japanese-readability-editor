@@ -42,7 +42,7 @@ SCHEMA_VERSION = 1
 KIND = "jre-change-report"
 MODES = ("A", "B", "C", "D", "unknown")
 ORIGINS = ("model_output", "artificial", "unknown")
-MODALITY_MARKERS = ("conjecture", "ability", "obligation", "request", "invitation", "emphasis", "limit", "residual")
+MODALITY_MARKERS = ("conjecture", "ability", "obligation", "request", "invitation", "emphasis", "limit", "effort", "residual")
 # 検査の名前。メンテナー側の集計も、この表を正本として読む。
 CHECKS: Dict[str, str] = {
     "numbers": "数値・単位が消えた、または増えた",
@@ -52,7 +52,7 @@ CHECKS: Dict[str, str] = {
     "added_content": "書き換え後に、対応する元の文がない文がある(原文にない情報の候補)",
     "omitted_content": "元の文に、対応する書き換え後の文がない(脱落の候補)",
     "negation": "否定の表現が増えた、または減った",
-    "modality": "推量・可能・義務・依頼・勧誘・強調・限定・残余の条件の表現が増えた、または減った",
+    "modality": "推量・可能・義務・依頼・勧誘・強調・限定・努力の程度・残余の条件の表現が増えた、または減った",
     "style": "敬体と常体の多い方が変わった",
 }
 DIRECTIONS = ("removed", "added", "changed")

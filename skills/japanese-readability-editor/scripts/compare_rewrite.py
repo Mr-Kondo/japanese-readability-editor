@@ -12,16 +12,20 @@
 
 SKILL.md の「書き換えた後の照合」を、機械で補助する。挙げる候補は次のとおり。
 
-  numbers    数値(単位を含む)が消えた、または増えた
+  numbers    数値(単位を含む)が消えた、または増えた。同じ値が書き換え後にも残る欠落には、
+             出現回数を添える(count 2 -> 1)。まとめた表現でも、項目ごとの削除でも付く
   urls       URL が消えた、または増えた
   code       インラインコード、fenced code block、リスト内の字下げコードが消えた、または増えた
   terms      英数字の語とカタカナ語(固有名詞・技術用語の候補)が、文書から消えた、または新しく出た。
              出る回数は比べない(重複を減らす書き換えで、回数は自然に減る)
   roles      担当・役割の語(担当者、管理者など)が、原文になく書き換え後に新しく出た。
              書き換えで足された担当の候補。消えた語は挙げない。--allow-role で語を除ける
+  assignments  同じ主題に対応する数値が変わった(「A班は15時、B班は16時」の入れ替え)
+  bounds     数値の境界の語(まで・から・以上・超・以下・未満・以内・以降・以前)が消えた、または増えた。
+             「14時から」を「14時まで」にした入れ替えと、「3件まで」を「3件」にした脱落の候補
   unmatched  書き換え後の文に、対応する元の文がない(原文にない情報の候補)。
              元の文に、対応する書き換え後の文がない(削除の候補)
-  markers    否定、推量、可能、許可、義務、依頼、勧誘、強調、限定、残余の条件、未定の状態、因果の接続の表現が、
+  markers    否定、推量、可能、許可、義務、依頼、勧誘、強調、限定、努力の程度、残余の条件、未定の状態、因果の接続の表現が、
              対応する文のあいだで増えた、または減った
   style      敬体と常体のどちらが多いかが変わった
 
@@ -46,7 +50,7 @@ import re
 import sys
 import unicodedata
 from collections import Counter
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Dict, FrozenSet, Iterator, List, Optional, Sequence, Tuple, Union
 
@@ -85,14 +89,54 @@ KATAKANA_TERM_RE = re.compile(r"[ァ-ヴ][ァ-ヴー]{2,}")
 # 担当・役割の語。固有の役職名や部署名は拾わない小さな一覧で、同義語は見逃す。長い語を先に書く。
 ROLE_RE = re.compile(r"システム管理者|管理者|担当者|責任者|運用者|運営者|事務局|部署|チーム")
 HEADING_MARK_RE = re.compile(r"^\s{0,3}#{1,6}\s+")
+# 数値の直後の漢字・カタカナ。出現回数を数えるときに、「10名」と「10名義」を別の値にする。
+NUMBER_TAIL_RE = re.compile(r"\s*([一-龥々ァ-ヴー]*)")
+BARE_NUMBER_RE = re.compile(r"-?\d+(?:[.,]\d+)*[万億兆]?")  # 単位のない数値のキー
+
+# 数値の境界の語。「からなる・から成る」(構成)と、「超過」「超小型」の「超」は境界でない。
+BOUND_WORDS = "まで|迄|から(?!な(?:る(?!べ)|り)|成(?:る|り(?!行)))|以上|超(?!過|[小大高低短長](?![下減縮騰引])[一-龥ァ-ヴ])|以下|未満|以内|以降|以前"
+EMPHASIS_RE = re.compile(r"[*_]+|~~")  # 単位と境界の語を見るときに取り除く記号
+MULTIPLY_RE = re.compile(r"(?<=\d)\*(?=\d)")  # 数字にはさまれた「*」は乗算なので残す
+# 数値と語の間に、(曜日)と、漢字・カタカナ・英字5字までを許す(「31日(火)まで」「3営業日以内」)。
+BOUND_RE = re.compile(
+    r"\s*(?:\([月火水木金土日](?:曜日?)?(?:[・,]?祝)?\))?[一-龥ァ-ヴーA-Za-z]{0,5}?\s*(" + BOUND_WORDS + ")")
 
 # --- 表現の種類 -------------------------------------------------------------
 # 否定は、解析器ごとに数える(RegexAnalyzer、SudachiAnalyzer)。ほかの表現は正規表現で数える。
 # 正規表現の否定は、「少ない」「危ない」「まず」「必ず」のように、否定ではない語を除く。
 # 「1ないし3」の「ないし」(接続詞)は除き、「せざるを得ない」の「ざる」は数える。SudachiPy の数え方にそろえる。
+# 「承認なしで」のような「なし」は、SudachiAnalyzer でも使う。SudachiPy の core と small の辞書は、これを否定に
+# 数えない。数える辞書でも二重にならないよう、SudachiAnalyzer は、形態素で数えた位置に重なるものを足さない。
+NASHI_PATTERN = r"(?:(?<=[一-龥々ァ-ヴーA-Za-z0-9`」』）)])|(?<=こと))\s?(?:な|無)し(?=[でに])"
+NASHI_RE = re.compile(NASHI_PATTERN)
 NEGATION_RE = re.compile(
-    r"(?<![少危切])な(?:い(?!し(?:は|[0-9A-Za-z一-龥ァ-ヴ]))|く|かっ|けれ)|ません|(?<![ま必わ])ず(?=[にとも、。])"
-    r"|(?<=[ぁ-ゖ])(?<![まご])ざる"
+    r"(?<![少危切])な(?:い(?!し(?:は|[0-9A-Za-z一-龥ァ-ヴ]))|く|かっ|けれ)|ません"
+    # 「ず」は、「に・と・も」か句読点が続く形と、漢字・カタカナ・英数字・開きかっこが続く形(確認せず送信)を数える。
+    # 後の形は、直前があ段・い段・え段の仮名か「こ」か漢字のときだけ数える(「ゆず果汁」「くず鉄」を除く)。
+    # 「まず」は、動詞の漢字+「ま」のあと(読まず・込まず)だけ数える。「当日まず」は打ち消しではない。
+    # 「絶えず・残らず」は、後の形でだけ副詞として除く。前の形は、動詞の打ち消し(途絶えずに、ログが残らず、)でもあるので数える。
+    r"|(?:(?<![ま必は先])|(?<=[読込飲含組踏頼望拒挟囲編積包進盗悩休住済挿阻詰絡歩澄沈刻噛潜営臨畳止]ま))ず(?:(?=[にとも、。])|(?<=[あかがさざただなはばぱまやらわいきぎしじちぢにひびぴみりえけげせぜてでねへべぺめれこ一-龥々]ず)(?<![絶た]えず)(?<!残らず)(?<!のこらず)(?=\s?[一-龥ァ-ヴA-Za-z0-9「『（(]))"
+    r"|" + NASHI_PATTERN
+    + r"|(?<=[ぁ-ゖ])(?<![まご])ざる"
+)
+# 打ち消しではない「ず」の語。表記の違いも並べる(表記をそろえる書き換えで数が変わらないように)。
+# 逆接の「にもかかわらず」は「にも」から書く。「誰とも関わらず」は打ち消しなので、除かない。
+NOT_NEGATION_ZU = ("思わず", "おもわず", "相変わらず", "相変らず", "あいかわらず", "少なからず", "すくなからず",
+                   "かならず", "とりあえず", "取りあえず", "取り敢えず", "にもかかわらず", "にも関わらず", "にも拘らず", "ときわず")
+# 問いの形の依頼(送っていただけますか)と、条件の形の依頼(いただければ幸いです)。
+# 条件の形は、近くに「幸い」「助かる」などがあるときだけ数える(「素材をいただければ反映します」は依頼でない)。
+QUESTION_REQUEST = (r"(?:いただけ|頂け|お願いでき|(?:[てで]|を)(?:もらえ|くれ))"
+                    r"(?:(?:ます|ません)(?:か|でしょうか)|ないでしょうか|るでしょうか)")
+CONDITIONAL_REQUEST = (r"(?:いただけ|頂け)(?:ますと|ましたら|れば|ると|たら)"
+                       r"(?=[^。!?！？\n]{0,6}?(?:幸い|幸甚|助か|ありがた|有り難|うれし|嬉し|存じ|と思))")
+# 努力の程度の「できるだけ・できる限り・可能な限り」。限定(limit)と能力(ability)には数えず、effort に数える。
+# 「閲覧できるだけで」「作業ができるだけの時間」「閲覧できるだけ、」「閲覧できるだけ(編集は管理者)」のように、
+# 続く語や前の語から限定と読める形は含めない。
+_POTENTIAL = r"(?:(?:でき|出来)る(?:だけ|限り|かぎり)|可能な(?:限り|かぎり))"
+EFFORT_PATTERN = (
+    rf"{_POTENTIAL}(?!で|だ|なの|なら|じゃ|に|しか|の|と(?:い[うっ]|さ(?=[れせ])|な(?:る|っ|ら|れ|ろ|り(?=ます|まし|ませ|、|。))|す(?:る|れ)|し(?=ます|まし|ませ|て|た|な|よう))|[、。！？!?」』）)（(]|$)"
+    rf"|(?<![一-龥々ァ-ヴーA-Za-z0-9がを]){_POTENTIAL}(?=の)"
+    rf"|(?<![一-龥々ァ-ヴーA-Za-z0-9が]){_POTENTIAL}(?=、)"
 )
 REGEX_MARKERS: Dict[str, re.Pattern] = {
     # 「らしい」は、「素晴らしい」「めずらしい」のような形容詞を除く。「予測可能性」のような複合語も除く。
@@ -107,11 +151,17 @@ REGEX_MARKERS: Dict[str, re.Pattern] = {
         r"(?:なければ|なくては)(?:なら|なり|いけ)|ないと(?:いけ|なら)|ねばなら|べき|必須|"
         r"必要(?:が|は|だ|で(?:す|ある|あり)|とな|とさ|にな)|(?<!という)(?<!との)こと(?=[。!])"
     ),
-    "request": re.compile(r"ください|下さい|[てで](?:ほしい|欲しい)|願い(?:ます|し)"),
+    "request": re.compile(r"ください|下さい|[てで](?:ほしい|欲しい)|願い(?:ます|し)|" + QUESTION_REQUEST + "|" + CONDITIONAL_REQUEST),
     "invitation": re.compile(r"ましょう|しよう(?=[。！!])"),
     "emphasis": re.compile(r"必ず|かならず|絶対|確実に|常に|決して|まったく|全く|一切"),
     # 「しか」は、「しかし」「しかも」「たしか」「難しかった」「しかた」を除く。「だけど」も除く。
     "limit": re.compile(r"のみ|だけ(?!ど|れど)|(?<!た)しか(?![しもるけった])|に限(?:り|って|る|ら|定)"),
+    # 努力の程度(できるだけ・なるべく・極力)。落とすと、努力目標が確約に変わる。
+    # 「責任者となるべく(なるために)」「異なるべく」「なるべくしてなった」の「なるべく」は、努力の程度でないので除く。
+    # 「に」に続く形は、読点が続くとき(「リーダーになるべく、」)だけ除く。「今週中になるべく対応する」を数えるためである。
+    "effort": re.compile(
+        EFFORT_PATTERN + r"|(?:(?<![とに異])|(?<=に)(?!なるべく、))なるべく(?!して(?:な|成)[っるり])|極力"
+    ),
     # 許可(してよい)。能力(ability)とは別に数える。「これでよい」のような判断の「でよい」も数える。
     "permission": re.compile(r"[てで](?:も)?よ[いく]|[てで](?:も)?(?:構|かま)わ|許可(?:さ?れ|す|し)|認められ"),
     # まだ決まっていない・分かっていない状態の語。書き換えで確定した書き方に変わった文を拾う。
@@ -127,6 +177,9 @@ REGEX_MARKERS: Dict[str, re.Pattern] = {
     ),
     "residual": re.compile(r"(?:それ|上記|前記)以外|以外(?:の(?:場合|とき)|は)|その他の場合|そうでない場合"),
 }
+# 限定(limit)と能力(ability)を数える前に、空白に置き換える語。「いただけます」の「だけ」と、努力の程度の語は、
+# 限定でも能力でもない。
+NOT_MARKER_RE = re.compile(r"いただけ(?=ます|まし|ませ|る|な[いかけく]|れば|ず|た|て|そう)|" + EFFORT_PATTERN)
 MARKER_KINDS = ("negation",) + tuple(REGEX_MARKERS)
 POLITE_END_RE = re.compile(r"(?:です|ます|ません|でした|ました|でしょう|ください|ましょう)[。！？!?」』）)]*$")
 PLAIN_END_RE = re.compile(r"[。！？!?]$")
@@ -182,7 +235,7 @@ class RegexAnalyzer:
         return frozenset(a + b for a, b in zip(chars, chars[1:]) if is_content_char(a) or is_content_char(b))
 
     def negations(self, text: str) -> int:
-        return len(NEGATION_RE.findall(text))
+        return sum(not text.endswith(NOT_NEGATION_ZU, 0, m.end()) for m in NEGATION_RE.finditer(text))
 
     def term_key(self, term: str) -> str:
         return term
@@ -227,13 +280,15 @@ class SudachiAnalyzer:
         return frozenset(words)
 
     def negations(self, text: str) -> int:
-        count = 0
+        spans = []
         for morpheme in self._morphemes(text):
             pos = morpheme.part_of_speech()
             form = morpheme.normalized_form()
             if (pos[0] == "助動詞" and form in self.NEGATIVE_AUXILIARIES) or (pos[0] == "形容詞" and form == "無い"):
-                count += 1
-        return count
+                spans.append((morpheme.begin(), morpheme.end()))
+        # 「承認なしで」の「なし」を足す。形態素で数えた位置に重なるものは、二重になるので足さない。
+        nashi = sum(not any(b < m.end() and m.start() < e for b, e in spans) for m in NASHI_RE.finditer(normalize(text)))
+        return len(spans) + nashi
 
     def term_key(self, term: str) -> str:
         """カタカナ語は表記ゆれをそろえる。英数字の語は、カタカナに読み替えずにそのまま比べる。"""
@@ -262,12 +317,17 @@ class Item:
     line: int
     text: str
     key: Union[str, Tuple[str, str]] = ""  # 比べるときの値。空なら text で比べる
+    tail: str = ""  # 数値の直後の漢字・カタカナ(回数の単位の確認用)
+    counts: Optional[Tuple[int, int]] = None
 
     def __post_init__(self) -> None:
         self.key = self.key or self.text
 
     def to_dict(self) -> dict:
-        return {"line": self.line, "text": self.text}
+        data = {"line": self.line, "text": self.text}
+        if self.counts:
+            data["counts"] = {"before": self.counts[0], "after": self.counts[1]}
+        return data
 
 
 @dataclass
@@ -289,10 +349,13 @@ class Document:
     roles: List[Item] = field(default_factory=list)
     sentences: List[Sentence] = field(default_factory=list)
     assignments: List[Tuple[str, Optional[Item]]] = field(default_factory=list)
+    bounds: List[Item] = field(default_factory=list)
 
 
 def count_markers(text: str, analyzer) -> Counter:
-    counts = Counter({kind: len(pattern.findall(text)) for kind, pattern in REGEX_MARKERS.items()})
+    cleaned = NOT_MARKER_RE.sub(" ", text)
+    counts = Counter({kind: len(pattern.findall(cleaned if kind in ("limit", "ability") else text))
+                      for kind, pattern in REGEX_MARKERS.items()})
     counts["negation"] = analyzer.negations(text)
     return counts
 
@@ -522,6 +585,24 @@ def split_link(match: re.Match) -> str:
     return f"{text} {target} "
 
 
+def number_matches(line: str):
+    """行の数値を (一致, 原文, 比較キー) で返す。numbers と bounds で切り方をそろえる。"""
+    previous_end = -1
+    for m in NUMBER_RE.finditer(line):
+        text = m.group(0).replace(" ", "")
+        # 単位付きや空白を挟む「9時 -17時」も、従来どおり範囲として扱う。
+        if text.startswith(("-", "−")) and previous_end >= 0 and (
+            m.start() == previous_end or line[previous_end:m.start()].isspace()
+        ):
+            text = text[1:]
+        previous_end = m.end()
+        key = number_key(text)
+        # 抽出されなかった無効な午前・午後を、有効な24時制と同値にしない。
+        if text.endswith("時") and line[max(0, m.start() - 2):m.start()] in ("午前", "午後"):
+            key = "invalid-clock:" + key
+        yield m, text, key
+
+
 def collect_line_items(number: int, line: str, doc: Document, markdown: bool, analyzer) -> None:
     """1行から、インラインコード、URL、数値、語を抜き出す。"""
     if markdown:
@@ -534,6 +615,10 @@ def collect_line_items(number: int, line: str, doc: Document, markdown: bool, an
     # 非ASCIIパスの差はURLとして報告し、数値として重複検出しない。
     # shortcut: 区切りのない後続文もURLパスとする。区別が必要ならURL構文を明示させる。
     url_pattern, url_re = build_url_patterns()
+    # 境界の語用の行。乗算の「*」を、本文に出ない「\0」に退避してから numbers と同じ処理をし、残った強調の記号を取り除く。
+    url_spans = [m.span() for m in url_re.finditer(line)]  # URL の中の「*」は退避しない(URL ごと除くため)
+    protected = MULTIPLY_RE.sub(lambda m: m[0] if any(a <= m.start() < b for a, b in url_spans) else "\0", line)
+    bound_line = url_re.sub(" ", unwrap_number_emphasis(protected, url_re, url_pattern, markdown))
     number_line = unwrap_number_emphasis(line, url_re, url_pattern, markdown)
     for match in url_re.finditer(number_line):
         doc.urls.append(Item(number, match.group(0).rstrip(".,)")))
@@ -543,23 +628,25 @@ def collect_line_items(number: int, line: str, doc: Document, markdown: bool, an
         for pattern in (measure.QUOTE_RE, HEADING_MARK_RE, measure.LIST_ITEM_RE):
             line = pattern.sub("", line)
             number_line = pattern.sub("", number_line)
+            bound_line = pattern.sub("", bound_line)
         number_line = re.sub(r"\\([\\-])", r"\1", number_line)
+        bound_line = re.sub(r"\\([\\-])", r"\1", bound_line)
+    # 正規化の前に取り除く。全角の「＊」は強調記号でない。
+    plain = normalize((EMPHASIS_RE.sub("", bound_line) if markdown else bound_line).replace("\0", "*"))
     line = normalize(line)
     number_line = normalize(number_line)
-    previous_end = -1
-    for m in NUMBER_RE.finditer(number_line):
-        text = m.group(0).replace(" ", "")
-        # 単位付きや空白を挟む「9時 -17時」も、従来どおり範囲として扱う。
-        if text.startswith(("-", "−")) and previous_end >= 0 and (
-            m.start() == previous_end or number_line[previous_end:m.start()].isspace()
-        ):
-            text = text[1:]
-        previous_end = m.end()
-        key = number_key(text)
-        # 抽出されなかった無効な午前・午後を、有効な24時制と同値にしない。
-        if text.endswith("時") and number_line[max(0, m.start() - 2):m.start()] in ("午前", "午後"):
-            key = "invalid-clock:" + key
-        doc.numbers.append(Item(number, text, key))
+    for m, text, key in number_matches(number_line):
+        # 直後の80字だけを見る(数値の多い長い行で遅くしない)
+        tail = NUMBER_TAIL_RE.match(EMPHASIS_RE.sub("", number_line[m.end():m.end() + 80])).group(1)
+        doc.numbers.append(Item(number, text, key, tail))
+    # 境界の語は、強調を外した行で拾う。数値だけの太字(「**3**件まで」)でも同じ値になる。
+    for m, text, key in number_matches(plain):
+        bound = BOUND_RE.match(plain, m.end())
+        # 空白のあとで漢字が続く「超」は、次の語の接頭語とみなす(「5台 超軽量」)
+        if bound and not (bound.group(1) == "超" and re.search(r"\s超$", bound.group(0))
+                          and re.match(r"[一-龥々]", plain[bound.end():])):
+            word = bound.group(1).replace("迄", "まで")  # 表記の違いは同じ語とする
+            doc.bounds.append(Item(number, text + re.sub(r"\s", "", bound.group(0)), (key, word)))
     doc.roles += [Item(number, m.group(0)) for m in ROLE_RE.finditer(line)]
     for pattern in (ASCII_TERM_RE, KATAKANA_TERM_RE):
         doc.terms += [Item(number, m.group(0), analyzer.term_key(m.group(0))) for m in pattern.finditer(line)]
@@ -659,6 +746,19 @@ def best_match(sentence: Sentence, others: Sequence[Sentence],
     need = math.ceil((seed.coverage - 1e-9) * len(wanted))
     probes = [unit for _, unit in ranked][:len(wanted) - need + 1]
     return scan([index.get(unit, ()) for unit in probes])
+
+
+def with_counts(missing: List[Item], before: List[Item], after: List[Item]) -> List[Item]:
+    """同じ値と単位が書き換え後にも残る欠落に、出現回数を添えて返す。単位が無ければ添えない。"""
+    was = Counter((item.key, item.tail) for item in before)
+    now = Counter((item.key, item.tail) for item in after)
+
+    def counted(item: Item) -> Item:
+        unit = (item.key, item.tail)
+        kept = 0 < now[unit] < was[unit] and (item.tail or not BARE_NUMBER_RE.fullmatch(item.key))
+        return replace(item, counts=(was[unit], now[unit])) if kept else item
+
+    return [counted(item) for item in missing]
 
 
 def take_surplus(items: List[Item], surplus: Counter) -> List[Item]:
@@ -773,12 +873,14 @@ def compare_documents(before: Document, after: Document, tokenizer: str = RegexA
                       allow_roles: Sequence[str] = ()) -> dict:
     unmatched, markers = compare_sentences(before, after)
     numbers = compare_items(before.numbers, after.numbers)
+    numbers["missing"] = with_counts(numbers["missing"], before.numbers, after.numbers)
     style_before, style_after = style_counts(before), style_counts(after)
     majorities = (majority_style(style_before), majority_style(style_after))
     return {
         "tokenizer": tokenizer,
         "numbers": numbers,
         "assignments": compare_assignments(before.assignments, after.assignments, numbers),
+        "bounds": compare_items(before.bounds, after.bounds),
         "urls": compare_items(before.urls, after.urls),
         "code": compare_items(before.code, after.code),
         "terms": compare_presence(before.terms, after.terms),
@@ -792,13 +894,14 @@ def compare_documents(before: Document, after: Document, tokenizer: str = RegexA
 
 # --- 出力 -------------------------------------------------------------------
 
-ITEM_KINDS = ("numbers", "urls", "code", "terms", "roles", "assignments")
+ITEM_KINDS = ("numbers", "urls", "code", "terms", "roles", "assignments", "bounds")
 
 
 def format_list(lines: List[str], items: List[Item], path: str, label: str, limit: int) -> None:
     visible = items if limit <= 0 else items[:limit]
     for item in visible:
-        lines.append(f"  {path}:{item.line}  {label}  {measure.make_preview(item.text)}")
+        note = f"  (count {item.counts[0]} -> {item.counts[1]})" if item.counts else ""
+        lines.append(f"  {path}:{item.line}  {label}  {measure.make_preview(item.text)}{note}")
     if len(items) > len(visible):
         lines.append(f"  ... {len(items) - len(visible)} more not shown (use --max 0 for all)")
 

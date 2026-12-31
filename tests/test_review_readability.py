@@ -32,6 +32,15 @@ class ReviewReadabilityTest(unittest.TestCase):
             "A班: 午後3時", "B班: 午後4時", "A班: 16時", "B班: 15時",
         })
 
+    def test_offline_comparison_surfaces_a_dropped_bound(self):
+        result = review.automatic({
+            "id": "dropped-bound", "mode": "B", "request": "モードB",
+            "context": "", "original": "添付は3件までです。",
+            "candidate": "添付は3件です。", "audience": "", "operation": "",
+        })
+        self.assertEqual([(finding["direction"], finding["quote"]) for finding in result["findings"]
+                          if finding["category"] == "bounds"], [("missing", "3件まで")])
+
     def test_offline_reports_number_change_without_claiming_semantic_pass(self):
         with temporary_directory() as tmp:
             folder = Path(tmp) / "auto"
