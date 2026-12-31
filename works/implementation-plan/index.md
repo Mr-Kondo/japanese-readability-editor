@@ -5,5 +5,6 @@
 | 001  | [次期改良案](001-next-improvement-plan.md)                          | 日本語 | 文章評価ツールの次期改良の計画                         |
 | 002  | [公開文書による評価データ整備の計画](002-public-document-corpus.md) | 日本語 | 公開文書を評価データに加える計画、出典と利用条件の台帳 |
 | 003  | [万能動詞の具体化例の計画](003-concretization-example-plan.md)      | 日本語 | 万能動詞の具体化例の実装案と追加調査                   |
+| 004  | [上流由来の取り込み](004-upstream-intake-20261231.md)               | 日本語 | 2026年12月31日の上流確認から取り込む内容の計画         |
 
 本文は翻訳前の日本語原文をコミット [`07b5c6d`](https://github.com/Mr-Kondo/japanese-readability-editor/tree/07b5c6dd68f12b745d3a5a6e5b177c6c28696498/works/for-agent/implementation-plan) から復元しました。
