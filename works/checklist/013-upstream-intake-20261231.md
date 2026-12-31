@@ -1,6 +1,6 @@
 # 上流由来の取り込み(2026年12月31日)の作業
 
-現在地: 段階2。テストを書き、Red を確認する。
+現在地: 段階3。実装し、文書と版を直す。
 記録: [作業記録012](../records/012-upstream-intake-20261231.md)、計画: [計画004](../implementation-plan/004-upstream-intake-20261231.md)
 
 ## 要点
@@ -57,7 +57,7 @@
     - 句末と、`だ`、`なの`、`なら`、`に` が続く形。
   - `test_question_and_conditional_requests_are_counted`: 問いと条件の形の14例と、数えない2例。
   - `test_losing_a_question_request_is_reported`: 依頼が減る4例。
-  - `test_rewrites_between_request_forms_change_no_marker`: 差がない9例。
+  - `test_rewrites_between_request_forms_change_no_marker`: 差がない10例。
 - [x] `python3 -m unittest discover -s tests -p 'test_compare_rewrite.py'` で失敗を確かめる。
 - [ ] 実装して、同じコマンドで通ることを確かめる。
 
@@ -72,6 +72,7 @@
   - `test_words_that_only_look_negative_are_not_counted`: 「ゆず果汁」「くず鉄」「当日まず」「必ず」と、除く語の表記の違い。
   - `test_spelling_changes_do_not_change_the_negation_count`: `かならず→必ず`、`にもかかわらず→のに`、`承認無しで→承認なしで`。
   - `test_nashi_negation_is_counted_once`: 「承認なしで」「承認無しで」「確認することなしに」は1。CI の `core` と `small` で実行する。
+    - 「ず」と「なし」が並ぶ文は2。形態素の位置が文字数であることを、実物の辞書で確かめる。
   - `SudachiNashiOverlapTest`: 形態素で数えた位置に重なる「なし」は足さない。偽の形態素を使い、辞書なしで実行する。
 - [x] 失敗を確かめる。
 - [ ] 実装して通す。

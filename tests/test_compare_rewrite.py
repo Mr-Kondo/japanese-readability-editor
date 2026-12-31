@@ -727,6 +727,8 @@ class SudachiTest(unittest.TestCase):
         for text in ("承認なしで公開します。", "承認無しで公開します。", "確認することなしに送ります。"):
             with self.subTest(text=text):
                 self.assertEqual(SUDACHI.negations(text), 1)
+        # 形態素の位置が文字数でなければ、「ず」と「なし」が重なって見えて1になる
+        self.assertEqual(SUDACHI.negations("確認せず、管理者の承認なしで公開します。"), 2)
         for before, after in (("承認なしで公開します。", "承認無しで公開します。"), ("かならず保存する。", "必ず保存する。")):
             with self.subTest(before=before, after=after):
                 self.assertNotIn("negation", changed_markers(run(before, after, SUDACHI)))
