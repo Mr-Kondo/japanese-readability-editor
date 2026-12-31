@@ -1277,6 +1277,16 @@ class NegationFormsTest(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertEqual(REGEX.negations(text), 0)
 
+    def test_only_the_conjunction_nimo_kakawarazu_is_not_a_negation(self):
+        # 逆接の「にもかかわらず」は数えない。「誰とも関わらず」「何も拘らず」は打ち消しなので、これまでどおり数える。
+        for text in ("誰とも関わらずに作業します。", "誰とも関わらず、作業します。", "だれともかかわらずに過ごします。", "何も拘らずに決めます。"):
+            with self.subTest(text=text):
+                self.assertEqual(REGEX.negations(text), 1)
+        for text in ("雨にも関わらず、実施します。", "それにもかかわらず続けます。", "大型にも拘らず、静かです。"):
+            with self.subTest(text=text):
+                self.assertEqual(REGEX.negations(text), 0)
+        self.assertEqual(changed_markers(run("誰とも関わらずに作業します。", "皆と関わって作業します。")).get("negation"), (1, 0))
+
     def test_spelling_changes_do_not_change_the_negation_count(self):
         for before, after in (("かならず保存する。", "必ず保存する。"), ("大型にもかかわらず静かです。", "大型なのに静かです。"),
                               ("承認無しで公開します。", "承認なしで公開します。"), ("取りあえず確認する。", "とりあえず確認する。"),
