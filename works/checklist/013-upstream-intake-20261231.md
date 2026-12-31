@@ -48,53 +48,70 @@
 
 **インターフェース:** `count_markers(text, analyzer)` の形は変えない。`REGEX_MARKERS["request"]` に問いと条件の形を足し、`limit` と `ability` は除く語を空白にしてから数える。
 
-- [ ] テストを書く(`RequestAndLimitTest`)。
+- [x] テストを書く(`RequestAndLimitTest`)。
   - `test_itadake_and_dekirudake_are_not_limits`: #257 の表の1・2行目。
     - 「いただけない」「いただけましたら」「できる限り」「可能な限り」「出来るだけ」「今後できるだけ」。
-  - `test_real_limits_stay`: 表の3・4行目、「予約できるだけで」「作業ができるだけの時間」「閲覧できるだけ、」「となります」「とされ」「とさせて」が続く形。
-  - `test_question_and_conditional_requests_are_counted`: 依頼が減る4例と、差がない3例、数えない2例。
-- [ ] `python3 -m unittest discover -s tests -p 'test_compare_rewrite.py'` で失敗を確かめる。
+  - `test_real_limits_stay`: 表の3・4行目と、限定として残る「できるだけ」。
+    - 「予約できるだけで」「作業ができるだけの時間」「閲覧できるだけ、」。
+    - `となります`、`とされ`、`とさせて`、`とします` が続く形。
+    - 句末と、`だ`、`なの`、`なら`、`に` が続く形。
+  - `test_question_and_conditional_requests_are_counted`: 問いと条件の形の14例と、数えない2例。
+  - `test_losing_a_question_request_is_reported`: 依頼が減る4例。
+  - `test_rewrites_between_request_forms_change_no_marker`: 差がない9例。
+- [x] `python3 -m unittest discover -s tests -p 'test_compare_rewrite.py'` で失敗を確かめる。
 - [ ] 実装して、同じコマンドで通ることを確かめる。
 
 ## Task 2: 打ち消しの形
 
 **インターフェース:** `RegexAnalyzer.negations(text) -> int`。SudachiPy の経路は「なしで・なしに」を同じ正規表現で数え、重なりは足さない。
 
-- [ ] テストを書く(`NegationFormsTest` と `SudachiTest`)。
-  - `test_new_negation_forms_are_counted`: 「確認せず」「承認なしで」「使わずに」「読まずに」「間をおかず」「使わず API」「`sudo` なしで」「VPNなしで」。
-  - `test_words_that_only_look_negative_are_not_counted`: 「ゆず果汁」「くず鉄」「当日まず」「必ず」。
+- [x] テストを書く(`NegationFormsTest`、`SudachiTest`、`SudachiNashiOverlapTest`)。
+  - `test_new_negation_forms_are_counted`: 次の形を数える。
+    - 「確認せず」「承認なしで」「使わずに」「読まずに」「間をおかず」「使わず API」「`sudo` なしで」「VPNなしで」。
+    - カタカナか開きかっこが続く「ず」。
+  - `test_words_that_only_look_negative_are_not_counted`: 「ゆず果汁」「くず鉄」「当日まず」「必ず」と、除く語の表記の違い。
   - `test_spelling_changes_do_not_change_the_negation_count`: `かならず→必ず`、`にもかかわらず→のに`、`承認無しで→承認なしで`。
   - `test_nashi_negation_is_counted_once`: 「承認なしで」「承認無しで」「確認することなしに」は1。CI の `core` と `small` で実行する。
-- [ ] 失敗を確かめ、実装して通す。
+  - `SudachiNashiOverlapTest`: 形態素で数えた位置に重なる「なし」は足さない。偽の形態素を使い、辞書なしで実行する。
+- [x] 失敗を確かめる。
+- [ ] 実装して通す。
 
 ## Task 3: 数値の境界の語
 
 **インターフェース:** `Document.bounds: List[Item]`。`ITEM_KINDS` の末尾に `"bounds"`。`Item.text` は数値と語(空白と強調の記号を除く)、比べるキーは `(数値のキー, 語)`。
 
-- [ ] テストを書く(`BoundsTest`)。
+- [x] テストを書く(`BoundsTest`)。
   - `test_swapped_and_dropped_bounds_are_reported`: #255 の表の入れ替えと脱落。
     - レビューで出た見落とし8例、`10%超伸びた`、`10 名超`、`5%超低下`、`3.10 超`。
-  - `test_words_that_are_not_bounds`: `超過`、`超小型`、`超軽量`、`からなる`、`から成る`。`からなら` と `から成績` は出る。
+    - `以前`、同じ組の回数の差、`10 名超増えた`、`からなるべく`、間の5字(`5ユーザーまで`)。
+  - `test_words_that_are_not_bounds`: `超過`、`超小型`、`超軽量`、`からなる`、`からなり`、`から成る`、`から成り`。
+    - `からなら` と `から成績` は出る。
   - `test_emphasis_and_multiplication_do_not_change_bounds`: 次の形で差がない。
     - 太字の付け外し(数値だけ、語だけ)と、`2*3万円まで、**税込**`。
     - 全角の `＊`、時刻の単位がある行、URL の中の `*`、`10~17時まで`。
   - `test_rewording_that_keeps_the_bound_is_quiet`: `3件迄`、`午後5時→17時`、分割・結合・語順の変更。
-  - Review Focus の5件(表、コード、全角の数字、引用と箇条書きと見出し、`--max`)。
-  - `test_cli_shows_bounds_in_text_and_json`: 文字と `--json` の両方。
+  - `test_tables_code_and_prefixed_lines`: Review Focus の表、コード、引用と箇条書きと見出し。
+    - 全角の数字は `test_rewording_that_keeps_the_bound_is_quiet`、`--max` は CLI のテストで確かめる。
+  - `test_cli_shows_bounds_in_text_and_json`: 文字と `--json` の両方。`missing` と `added` の行番号も照合する。
   - `test_every_item_kind_is_listed`: `compare_documents` の `missing`・`added` の種別と `ITEM_KINDS` が一致する。
   - `tests/test_review_readability.py`: `bounds` の指摘が集計される。
-- [ ] 失敗を確かめ、実装して通す。
+- [x] 失敗を確かめる。
+- [ ] 実装して通す。
 
 ## Task 4: 値が残る欠落の回数
 
 **インターフェース:** `Item.counts: Optional[Tuple[int, int]]`。文字の出力は `(count 2 -> 1)`、JSON は `counts: {"before": 2, "after": 1}`。
 
-- [ ] テストを書く(`CountsTest`)。
+- [x] テストを書く(`CountsTest`)。
   - `test_kept_values_show_counts`: #256 の表の4例。3例目は午前9時にだけ付く。
+    - 2行の例では、欠落が2行目に出る。数値と単位の間に空白がある例でも付く。
   - `test_no_counts_when_the_value_is_gone_or_differs`: 回数が付かない形。
     - `10社`と`10名`(空白ありも)、`10名義`、`10人と10人日`、`10サーバーと10サービス`、`午後9時→9時`。
+    - 単位のない `3.10`。
   - `test_missing_items_are_unchanged`: 件数と位置は現行版と同じ。
-- [ ] 失敗を確かめ、実装して通す。
+  - `test_cli_text_shows_counts`: 文字と `--json` の両方。
+- [x] 失敗を確かめる。
+- [ ] 実装して通す。
 
 ## Task 5: 文書と版
 

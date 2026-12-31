@@ -1476,6 +1476,8 @@ class SudachiNashiOverlapTest(unittest.TestCase):
 
     def test_nashi_counted_by_the_dictionary_is_not_added_again(self):
         self.assertEqual(self.count("承認なしで公開します。", "なし"), 1)
+        # 正規表現は前の空白も含めて拾うので、形態素とは一部だけ重なる
+        self.assertEqual(self.count("承認 なしで公開します。", "なし"), 1)
         self.assertEqual(self.count("確認せず、承認なしで公開します。", "ず"), 2)
 
 
