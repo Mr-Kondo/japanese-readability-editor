@@ -61,10 +61,10 @@
 **インターフェース:** `RegexAnalyzer.negations(text) -> int`。SudachiPy の経路は「なしで・なしに」を同じ正規表現で数え、重なりは足さない。
 
 - [ ] テストを書く(`NegationFormsTest` と `SudachiTest`)。
-  - `test_new_forms_are_counted`: 「確認せず」「承認なしで」「使わずに」「読まずに」「間をおかず」「使わず API」「`sudo` なしで」「VPNなしで」。
-  - `test_lookalikes_are_not_counted`: 「ゆず果汁」「くず鉄」「当日まず」「必ず」。
-  - `test_spelling_changes_keep_the_count`: `かならず→必ず`、`にもかかわらず→のに`、`承認無しで→承認なしで`。
-  - `test_nashi_is_counted_on_the_sudachi_path`: 「承認なしで」「承認無しで」「確認することなしに」は1。CI の `core` と `small` で実行する。
+  - `test_new_negation_forms_are_counted`: 「確認せず」「承認なしで」「使わずに」「読まずに」「間をおかず」「使わず API」「`sudo` なしで」「VPNなしで」。
+  - `test_words_that_only_look_negative_are_not_counted`: 「ゆず果汁」「くず鉄」「当日まず」「必ず」。
+  - `test_spelling_changes_do_not_change_the_negation_count`: `かならず→必ず`、`にもかかわらず→のに`、`承認無しで→承認なしで`。
+  - `test_nashi_negation_is_counted_once`: 「承認なしで」「承認無しで」「確認することなしに」は1。CI の `core` と `small` で実行する。
 - [ ] 失敗を確かめ、実装して通す。
 
 ## Task 3: 数値の境界の語
@@ -80,7 +80,7 @@
     - 全角の `＊`、時刻の単位がある行、URL の中の `*`、`10~17時まで`。
   - `test_rewording_that_keeps_the_bound_is_quiet`: `3件迄`、`午後5時→17時`、分割・結合・語順の変更。
   - Review Focus の5件(表、コード、全角の数字、引用と箇条書きと見出し、`--max`)。
-  - `test_cli_text_and_json_show_bounds`: 文字と `--json` の両方。
+  - `test_cli_shows_bounds_in_text_and_json`: 文字と `--json` の両方。
   - `test_every_item_kind_is_listed`: `compare_documents` の `missing`・`added` の種別と `ITEM_KINDS` が一致する。
   - `tests/test_review_readability.py`: `bounds` の指摘が集計される。
 - [ ] 失敗を確かめ、実装して通す。

@@ -47,7 +47,12 @@ def assignments(result: dict) -> dict:
 
 
 def bounds(result: dict) -> tuple:
-    return texts(result["bounds"]["missing"]), texts(result["bounds"]["added"])
+    found = result.get("bounds", {"missing": [], "added": []})
+    return texts(found["missing"]), texts(found["added"])
+
+
+def document_bounds(text: str) -> list:
+    return texts(getattr(compare.parse_document(text, "doc.md", True, REGEX), "bounds", []))
 
 
 class ItemsTest(unittest.TestCase):
@@ -1205,14 +1210,20 @@ class RequestAndLimitTest(unittest.TestCase):
         for text in ("管理者だけが設定できます。", "受付を聞いただけです。", "予約できるだけで、支払いはできない。",
                      "作業ができるだけの時間がある。", "閲覧できるだけ、編集はしない。", "対象は閲覧できるだけとなります。",
                      "対象は閲覧できるだけとされています。", "対象は閲覧できるだけとさせていただきます。",
-                     "今後できるだけ、早く返送します。"):
+                     "今後できるだけ、早く返送します。", "ゲストは閲覧できるだけ。", "ゲストは閲覧できるだけだ。",
+                     "閲覧できるだけなので、編集は頼む。", "閲覧できるだけなら無料です。", "権限を閲覧できるだけに絞る。",
+                     "ゲストは閲覧できるだけとします。"):
             with self.subTest(text=text):
                 self.assertEqual(compare.count_markers(text, REGEX)["limit"], 1)
+        for before, after in (("管理者だけが設定できます。", "管理者が設定できます。"), ("受付を聞いただけです。", "受付を聞きました。")):
+            with self.subTest(before=before, after=after):
+                self.assertEqual(changed_markers(run(before, after)), {"limit": (1, 0)})
 
     def test_question_and_conditional_requests_are_counted(self):
         for text in ("資料を送っていただけますか。", "お送りいただけますか。", "ご対応いただけませんか。", "ご対応いただけないでしょうか。",
                      "確認をお願いできますでしょうか。", "手伝ってもらえますか。", "教えてくれませんか。", "承認をもらえますか。",
-                     "資料を送っていただければ幸いです。", "資料を送っていただけましたら幸いです。", "資料を送っていただけますと幸いです。"):
+                     "資料を送っていただければ幸いです。", "資料を送っていただけましたら幸いです。", "資料を送っていただけますと幸いです。",
+                     "資料を読んでもらえますか。", "資料を送っていただけるでしょうか。", "ご確認頂けますと幸いです。"):
             with self.subTest(text=text):
                 self.assertEqual(compare.count_markers(text, REGEX)["request"], 1)
         for text in ("素材をいただければ反映します。", "確認してもらえると助かります。"):
@@ -1231,6 +1242,9 @@ class RequestAndLimitTest(unittest.TestCase):
                               ("確認して頂けますか。", "確認していただけますか。"),
                               ("お送りいただけますか。", "お送りください。"),
                               ("可能な限り対応します。", "可能なかぎり対応します。"),
+                              ("できるだけ早く返送します。", "できる限り早く返送します。"),
+                              ("可能な限り対応します。", "できるだけ対応します。"),
+                              ("出来るだけ対応します。", "できるだけ対応します。"),
                               ("資料を確認していただけますと幸いです。", "資料をご確認ください。"),
                               ("資料を確認していただけましたら幸いです。", "資料をご確認ください。")):
             with self.subTest(before=before, after=after):
@@ -1249,13 +1263,15 @@ class NegationFormsTest(unittest.TestCase):
             with self.subTest(after=after):
                 self.assertEqual(changed_markers(run(before, after)).get("negation"), expected)
         for text in ("間をおかず再試行します。", "使わず API を呼びます。", "VPNなしで接続します。", "「申請」なしで公開します。",
-                     "確認することなしに送ります。"):
+                     "確認することなしに送ります。", "許可を得ずサーバーを止めます。", "確認せず「送信」を押します。"):
             with self.subTest(text=text):
                 self.assertEqual(REGEX.negations(text), 1)
 
     def test_words_that_only_look_negative_are_not_counted(self):
         for text in ("ゆず果汁を加える。", "くず鉄を回収する。", "当日まず会場を確認する。", "必ず保存する。", "思わず声が出た。",
-                     "相変わらず好調です。", "少なからず影響がある。", "残らず回収する。", "とりあえず保存する。", "かならず確認する。"):
+                     "相変わらず好調です。", "少なからず影響がある。", "残らず回収する。", "とりあえず保存する。", "かならず確認する。",
+                     "おもわず声が出た。", "相変らず好調です。", "あいかわらず好調です。", "すくなからず影響がある。", "のこらず回収する。",
+                     "取り敢えず保存する。", "雨にも関わらず実施する。", "雨にも拘らず実施する。", "先ず会場を確認する。"):
             with self.subTest(text=text):
                 self.assertEqual(REGEX.negations(text), 0)
 
@@ -1292,18 +1308,24 @@ class BoundsTest(unittest.TestCase):
             ("10 名超が参加した。", "10 名が参加した。", (["10名超"], [])),
             ("5%超低下した。", "5%低下した。", (["5%超"], [])),
             ("3.10 超が対象だ。", "3.10 が対象だ。", (["3.10超"], [])),
+            ("3日以前の記録を消します。", "3日以降の記録を消します。", (["3日以前"], ["3日以降"])),
+            ("添付は3件まで、画像も3件までです。", "添付は3件まで、画像も3件です。", (["3件まで"], [])),
+            ("参加者が10 名超増えた。", "参加者が10 名増えた。", (["10名超"], [])),
+            ("10時からなるべく早く来る。", "10時になるべく早く来る。", (["10時から"], [])),
+            ("5ユーザーまで使えます。", "5ユーザーが使えます。", (["5ユーザーまで"], [])),
         ):
             with self.subTest(before=before, after=after):
                 self.assertEqual(bounds(run(before, after)), expected)
 
     def test_words_that_are_not_bounds(self):
         for text in ("3名超過です。", "5台 超小型PCを配る。", "5台超小型PCを配る。", "5台 超軽量のPCを配る。",
-                     "3人からなる班です。", "5名から成る班です。", "金曜日までに提出する。"):
+                     "3人からなる班です。", "5名から成る班です。", "金曜日までに提出する。", "3部からなり、付録もある。",
+                     "3章から成り、付録もある。"):
             with self.subTest(text=text):
-                self.assertEqual(compare.parse_document(text, "doc.md", True, REGEX).bounds, [])
+                self.assertEqual(document_bounds(text), [])
         for text, expected in (("10時からなら対応する。", ["10時から"]), ("4月から成績を付ける。", ["4月から"])):
             with self.subTest(text=text):
-                self.assertEqual(texts(compare.parse_document(text, "doc.md", True, REGEX).bounds), expected)
+                self.assertEqual(document_bounds(text), expected)
 
     def test_emphasis_and_multiplication_do_not_change_bounds(self):
         for before, after in (
@@ -1322,7 +1344,7 @@ class BoundsTest(unittest.TestCase):
         self.assertEqual(bounds(run("2*3万円まで、**税込**です。", "23万円まで、**税込**です。")), (["3万円まで"], ["23万円まで"]))
         self.assertEqual(bounds(run("作業は2*3時間まで、**移動時間を含む**。", "作業は23時間まで、**移動時間を含む**。")),
                          (["3時間まで"], ["23時間まで"]))
-        self.assertEqual(compare.parse_document("詳細は https://example.com/2*3/2026年まで.pdf を参照。", "doc.md", True, REGEX).bounds, [])
+        self.assertEqual(document_bounds("詳細は https://example.com/2*3/2026年まで.pdf を参照。"), [])
 
     def test_rewording_that_keeps_the_bound_is_quiet(self):
         for before, after in (
@@ -1342,23 +1364,27 @@ class BoundsTest(unittest.TestCase):
             ("> - 定員は10名以内です。\n", ["10名以内"]), ("## 受付は3件まで\n", ["3件まで"]),
         ):
             with self.subTest(text=text):
-                self.assertEqual(texts(compare.parse_document(text, "doc.md", True, REGEX).bounds), expected)
+                self.assertEqual(document_bounds(text), expected)
 
     def test_cli_shows_bounds_in_text_and_json(self):
         with temporary_directory() as tmp:
             before, after = Path(tmp) / "b.md", Path(tmp) / "a.md"
-            before.write_text("添付は3件までです。受付は5人以上です。期限は3日以内です。\n", encoding="utf-8")
-            after.write_text("添付は3件です。受付は5人です。期限は3日です。\n", encoding="utf-8")
+            before.write_text("添付は3件までです。\n受付は5人以上です。\n期限は3日以内です。\n", encoding="utf-8")
+            after.write_text("添付は3件です。\n受付は5人超です。\n期限は3日です。\n", encoding="utf-8")
             code, out, _ = run_script(SCRIPT, str(before), str(after), "--tokenizer", "regex")
             self.assertEqual(code, 0)
-            self.assertIn("bounds: 3 missing, 0 added", out)
+            self.assertIn("bounds: 3 missing, 1 added", out)
             self.assertIn(f"{before}:1  missing  3件まで", out)
+            self.assertIn(f"{after}:2  added    5人超", out)
             code, out, _ = run_script(SCRIPT, str(before), str(after), "--tokenizer", "regex", "--json")
             self.assertEqual(code, 0)
-            self.assertEqual(json.loads(out)["bounds"]["missing"][0], {"line": 1, "text": "3件まで"})
+            found = json.loads(out).get("bounds", {"missing": [], "added": []})
+            self.assertEqual(found["missing"], [{"line": 1, "text": "3件まで"}, {"line": 2, "text": "5人以上"},
+                                                {"line": 3, "text": "3日以内"}])
+            self.assertEqual(found["added"], [{"line": 2, "text": "5人超"}])
             code, out, _ = run_script(SCRIPT, str(before), str(after), "--tokenizer", "regex", "--max", "1")
             self.assertEqual(code, 0)
-            self.assertIn("bounds: 3 missing, 0 added", out)
+            self.assertIn("bounds: 3 missing, 1 added", out)
             self.assertIn("2 more not shown", out)
             self.assertNotIn("missing  5人以上", out)
 
@@ -1374,10 +1400,12 @@ class CountsTest(unittest.TestCase):
     """同じ値が書き換え後にも残る欠落に、出現回数を添える(#256)。"""
 
     CASES = (
-        ("受付は午後2時です。説明会も午後2時です。", "受付と説明会は午後2時です。", [("午後2時", (2, 1))]),
-        ("受付の定員は10名です。説明会の定員も10名です。", "受付と説明会の定員はどちらも10名です。", [("10", (2, 1))]),
-        ("点検は午前9時。撮影も午前9時。反省会は午後5時。", "点検と撮影は午前9時。", [("午前9時", (2, 1)), ("午後5時", None)]),
-        ("受付の定員は10名です。説明会の定員も10名です。", "受付の定員は10名です。", [("10", (2, 1))]),
+        ("受付は午後2時です。説明会も午後2時です。", "受付と説明会は午後2時です。", [(1, "午後2時", (2, 1))]),
+        ("受付は午後2時です。\n説明会も午後2時です。\n", "受付は午後2時です。\n", [(2, "午後2時", (2, 1))]),
+        ("受付の定員は10名です。説明会の定員も10名です。", "受付と説明会の定員はどちらも10名です。", [(1, "10", (2, 1))]),
+        ("点検は午前9時。撮影も午前9時。反省会は午後5時。", "点検と撮影は午前9時。", [(1, "午前9時", (2, 1)), (1, "午後5時", None)]),
+        ("受付の定員は10名です。説明会の定員も10名です。", "受付の定員は10名です。", [(1, "10", (2, 1))]),
+        ("受付は 10 名です。説明会も 10 名です。", "どちらも 10 名です。", [(1, "10", (2, 1))]),
     )
 
     def missing(self, before: str, after: str) -> list:
@@ -1386,20 +1414,22 @@ class CountsTest(unittest.TestCase):
     def test_kept_values_show_counts(self):
         for before, after, expected in self.CASES:
             with self.subTest(before=before, after=after):
-                self.assertEqual([(item["text"], item.get("counts")) for item in self.missing(before, after)],
-                                 [(text, count and {"before": count[0], "after": count[1]}) for text, count in expected])
+                self.assertEqual([(item["line"], item["text"], item.get("counts")) for item in self.missing(before, after)],
+                                 [(line, text, count and {"before": count[0], "after": count[1]})
+                                  for line, text, count in expected])
 
     def test_missing_items_are_unchanged(self):
         for before, after, expected in self.CASES:
             with self.subTest(before=before, after=after):
                 self.assertEqual([(item["line"], item["text"]) for item in self.missing(before, after)],
-                                 [(1, text) for text, _ in expected])
+                                 [(line, text) for line, text, _ in expected])
 
     def test_no_counts_when_the_value_is_gone_or_differs(self):
         for before, after in (
             ("参加は10社。定員は10名。", "定員は10名。"), ("参加は 10 社。定員は 10 名。", "定員は 10 名。"),
             ("定員は10名。契約は10名義。", "定員は10名。"), ("予定は10人と10人日。", "予定は10人。"),
             ("台数は10サーバーと10サービス。", "台数は10サーバー。"), ("会議は午後9時に始まる。", "会議は9時に始まる。"),
+            ("版は3.10です。別の版も3.10です。", "版はどちらも3.10です。"),
         ):
             with self.subTest(before=before, after=after):
                 missing = self.missing(before, after)
@@ -1414,6 +1444,39 @@ class CountsTest(unittest.TestCase):
             code, out, _ = run_script(SCRIPT, str(before), str(after), "--tokenizer", "regex")
             self.assertEqual(code, 0)
             self.assertIn(f"{before}:1  missing  午後2時  (count 2 -> 1)", out)
+            code, out, _ = run_script(SCRIPT, str(before), str(after), "--tokenizer", "regex", "--json")
+            self.assertEqual(code, 0)
+            self.assertEqual(json.loads(out)["numbers"]["missing"],
+                             [{"line": 1, "text": "午後2時", "counts": {"before": 2, "after": 1}}])
+
+
+class SudachiNashiOverlapTest(unittest.TestCase):
+    """形態素で数えた位置と重なる「なしで」は足さない(#260)。偽の形態素を使うので、辞書は要らない。"""
+
+    def count(self, text: str, counted: str = "") -> int:
+        class Morpheme:
+            def part_of_speech(self):
+                return ("形容詞",)
+
+            def normalized_form(self):
+                return "無い"
+
+            def begin(self):
+                return text.index(counted)
+
+            def end(self):
+                return text.index(counted) + len(counted)
+
+        analyzer = object.__new__(compare.SudachiAnalyzer)
+        analyzer._morphemes = lambda _: [Morpheme()] if counted else []
+        return analyzer.negations(text)
+
+    def test_nashi_missed_by_the_dictionary_is_added(self):
+        self.assertEqual(self.count("承認なしで公開します。"), 1)
+
+    def test_nashi_counted_by_the_dictionary_is_not_added_again(self):
+        self.assertEqual(self.count("承認なしで公開します。", "なし"), 1)
+        self.assertEqual(self.count("確認せず、承認なしで公開します。", "ず"), 2)
 
 
 if __name__ == "__main__":
