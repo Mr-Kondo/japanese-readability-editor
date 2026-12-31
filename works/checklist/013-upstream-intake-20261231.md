@@ -63,8 +63,11 @@
 - [x] 段階3のレビューを受けて、次のテストを足し、失敗を確かめてから実装する。
   - `test_losing_an_effort_word_is_reported`: 努力の程度の語(できるだけ・可能な限り・なるべく・極力)を落とすと `effort` が減る。
   - `test_effort_words_and_limits_are_told_apart`: 限定として残る「できるだけ」は `effort` に数えない。
+  - `test_narubeku_that_is_not_an_effort_word`: 「責任者となるべく」「異なるべく」「なるべくしてなった」は数えない。
+  - `test_narubeku_after_ni_is_an_effort_word`: 「今週中になるべく対応する」は数え、落とすと `effort` が減る。
   - `test_real_limits_stay`: かっこ書きと「という」が続く形も、限定と可能のまま残る。
   - `tests/test_make_change_report.py`: 「できるだけ」を落とした書き換えで、`modality` が候補になる。
+    - 「責任者となるべく」を言い換えても、候補にならない。
 
 ## Task 2: 打ち消しの形
 

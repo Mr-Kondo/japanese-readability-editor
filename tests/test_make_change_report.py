@@ -55,6 +55,11 @@ class MakeChangeReportTest(unittest.TestCase):
                              result=self.write("effort-after.md", "早く返送します。\n"))
         self.assertEqual(report["checks"]["modality"], {"status": "candidate", "method": "deterministic", "direction": ["removed"]})
 
+    def test_narubeku_for_purpose_is_not_a_modality_candidate(self):
+        report = self.report(original=self.write("purpose-before.md", "次の責任者となるべく、研修を受けています。\n"),
+                             result=self.write("purpose-after.md", "次の責任者になるために、研修を受けています。\n"))
+        self.assertEqual(report["checks"]["modality"], {"status": "no_candidate", "method": "deterministic", "direction": []})
+
     def test_the_report_has_no_text_path_or_count_from_the_inputs(self):
         folder = self.root / "CANARYDIR"
         folder.mkdir()

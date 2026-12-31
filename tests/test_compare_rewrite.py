@@ -1247,6 +1247,32 @@ class RequestAndLimitTest(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertEqual(compare.count_markers(text, REGEX)["effort"], 0)
 
+    def test_narubeku_that_is_not_an_effort_word(self):
+        # 「責任者となるべく(なるために)」の「なるべく」は、努力の程度ではない。「異なるべく」「なるべくしてなった」も同じ。
+        # 「に」に続く形は、読点が続くとき(「リーダーになるべく、」)だけ、「なるために」の意味として除く。
+        for text in ("次の責任者となるべく、研修を受けています。", "次の責任者となるべく研修を受けています。", "リーダーになるべく、努力しています。",
+                     "他社と異なるべく設計しました。", "この障害は、なるべくしてなりました。", "リーダーになるべくしてなりました。"):
+            with self.subTest(text=text):
+                self.assertEqual(compare.count_markers(text, REGEX)["effort"], 0)
+        for before, after in (("次の責任者となるべく、研修を受けています。", "次の責任者になるために、研修を受けています。"),
+                              ("リーダーになるべく、研修を受けています。", "リーダーになるために、研修を受けています。")):
+            with self.subTest(before=before):
+                self.assertEqual(changed_markers(run(before, after)), {})
+
+    def test_narubeku_after_ni_is_an_effort_word(self):
+        # 「に」に続く「なるべく」は、努力の程度のことが多い(「原音になるべく近く書き表す」)。落とすと、候補が出る。
+        for text in ("今後なるべく早く返送します。", "明日からなるべく早く起きます。", "変更は、なるべくしないでください。", "作業をなるべく減らします。",
+                     "今週中になるべく対応します。", "お客様になるべく早く回答します。", "原音になるべく近く書き表します。"):
+            with self.subTest(text=text):
+                self.assertEqual(compare.count_markers(text, REGEX)["effort"], 1)
+        self.assertEqual(changed_markers(run("今週中になるべく対応します。", "今週中に対応します。")), {"effort": (1, 0)})
+        self.assertEqual(changed_markers(run("お客様にできるだけ早く回答します。", "お客様になるべく早く回答します。")), {})
+        # 限界: 形では区別できない。「に・く」に続く「なるために」の意味は数え、「と」に続く努力の程度と「に…なるべく、」は数えない。
+        for text, count in (("リーダーになるべく努力しています。", 1), ("強くなるべく練習しています。", 1),
+                            ("担当者となるべく早く相談します。", 0), ("午前中になるべく、済ませます。", 0)):
+            with self.subTest(text=text):
+                self.assertEqual(compare.count_markers(text, REGEX)["effort"], count)
+
     def test_question_and_conditional_requests_are_counted(self):
         for text in ("資料を送っていただけますか。", "お送りいただけますか。", "ご対応いただけませんか。", "ご対応いただけないでしょうか。",
                      "確認をお願いできますでしょうか。", "手伝ってもらえますか。", "教えてくれませんか。", "承認をもらえますか。",
