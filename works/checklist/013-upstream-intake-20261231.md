@@ -1,6 +1,6 @@
 # 上流由来の取り込み(2026年12月31日)の作業
 
-現在地: 段階3。実装と文書の直しを終え、レビューを受ける。
+現在地: 段階3。レビューの第1回の指摘を直し、第2回のレビューを受ける。
 記録: [作業記録012](../records/012-upstream-intake-20261231.md)、計画: [計画004](../implementation-plan/004-upstream-intake-20261231.md)
 
 ## 要点
@@ -28,7 +28,7 @@
 
 - Python の標準ライブラリだけを使う。依存は足さない。
 - `numbers` の抽出結果、`missing` の件数と位置、`unwrap_number_emphasis` は現行版と同じにする。
-- `make_change_report.py` の出力の形式は変えない。
+- `make_change_report.py` の出力の形式は変えない(`modality` を見る種類に `effort` を足す)。
 - `SKILL.md` の行数は増やさない。
 - 上流の文章と実装は転載しない。
 
@@ -60,6 +60,11 @@
   - `test_rewrites_between_request_forms_change_no_marker`: 差がない10例。
 - [x] `python3 -m unittest discover -s tests -p 'test_compare_rewrite.py'` で失敗を確かめる。
 - [x] 実装して、同じコマンドで通ることを確かめる。
+- [x] 段階3のレビューを受けて、次のテストを足し、失敗を確かめてから実装する。
+  - `test_losing_an_effort_word_is_reported`: 努力の程度の語(できるだけ・可能な限り・なるべく・極力)を落とすと `effort` が減る。
+  - `test_effort_words_and_limits_are_told_apart`: 限定として残る「できるだけ」は `effort` に数えない。
+  - `test_real_limits_stay`: かっこ書きと「という」が続く形も、限定と可能のまま残る。
+  - `tests/test_make_change_report.py`: 「できるだけ」を落とした書き換えで、`modality` が候補になる。
 
 ## Task 2: 打ち消しの形
 
@@ -76,6 +81,10 @@
   - `SudachiNashiOverlapTest`: 形態素で数えた位置に重なる「なし」は足さない。偽の形態素を使い、辞書なしで実行する。
 - [x] 失敗を確かめる。
 - [x] 実装して通す。この Mac には SudachiPy がないので、`SudachiTest` は CI で確かめる。
+- [x] 段階3のレビューを受けて、次のテストを足し、失敗を確かめてから実装する。
+  - `test_only_the_conjunction_nimo_kakawarazu_is_not_a_negation`: 逆接だけを除き、「誰とも関わらず」は数える。
+  - `test_verb_negations_spelled_like_adverbs_are_still_counted`: 「ログが残らず、」「途絶えずに」を数える。
+    - 「残らず回収」「絶えず監視」は数えない。読点が続く副詞は、現行版と同じく数える。
 
 ## Task 3: 数値の境界の語
 

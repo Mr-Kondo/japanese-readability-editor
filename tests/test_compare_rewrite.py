@@ -1217,9 +1217,35 @@ class RequestAndLimitTest(unittest.TestCase):
                      "ゲストは閲覧できるだけとします。"):
             with self.subTest(text=text):
                 self.assertEqual(compare.count_markers(text, REGEX)["limit"], 1)
+        # かっこ書きと「という」が続く形も、限定と可能のまま残す。
+        for text in ("閲覧できるだけ(編集は管理者)です。", "閲覧できるだけ（編集は管理者）です。",
+                     "閲覧できるだけという制限があります。", "閲覧できるだけといった制限があります。"):
+            with self.subTest(text=text):
+                counts = compare.count_markers(text, REGEX)
+                self.assertEqual((counts["limit"], counts["ability"], counts["effort"]), (1, 1, 0))
+        self.assertEqual(changed_markers(run("閲覧できるだけ(編集は管理者)です。", "閲覧だけできます(編集は管理者)。")), {})
         for before, after in (("管理者だけが設定できます。", "管理者が設定できます。"), ("受付を聞いただけです。", "受付を聞きました。")):
             with self.subTest(before=before, after=after):
                 self.assertEqual(changed_markers(run(before, after)), {"limit": (1, 0)})
+
+    def test_losing_an_effort_word_is_reported(self):
+        # 「できるだけ」を限定と可能から外しても、努力目標が確約に変わる書き換えは、努力の程度(effort)の減少として出す。
+        for before, after in (("可能な限り24時間以内に復旧します。", "24時間以内に復旧します。"), ("できるだけ早く返送します。", "早く返送します。"),
+                              ("できる限り早く返送します。", "早く返送します。"), ("なるべく早く返送します。", "早く返送します。"),
+                              ("極力、手作業を減らします。", "手作業を減らします。")):
+            with self.subTest(before=before, after=after):
+                self.assertEqual(changed_markers(run(before, after)), {"effort": (1, 0)})
+        self.assertEqual(changed_markers(run("必ず対応します。", "できるだけ対応します。")), {"emphasis": (1, 0), "effort": (0, 1)})
+
+    def test_effort_words_and_limits_are_told_apart(self):
+        for text in ("できるだけ早く返送します。", "できるだけの時間を確保します。", "できるだけ、早く返送します。", "可能なかぎり対応します。",
+                     "出来る限り対応します。", "なるべく早く返送します。", "極力減らします。"):
+            with self.subTest(text=text):
+                self.assertEqual(compare.count_markers(text, REGEX)["effort"], 1)
+        for text in ("予約できるだけで、支払いはできない。", "作業ができるだけの時間がある。", "閲覧できるだけ、編集はしない。",
+                     "ゲストは閲覧できるだけ。", "今後できるだけ、早く返送します。", "管理者だけが設定できます。"):
+            with self.subTest(text=text):
+                self.assertEqual(compare.count_markers(text, REGEX)["effort"], 0)
 
     def test_question_and_conditional_requests_are_counted(self):
         for text in ("資料を送っていただけますか。", "お送りいただけますか。", "ご対応いただけませんか。", "ご対応いただけないでしょうか。",
@@ -1286,6 +1312,22 @@ class NegationFormsTest(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertEqual(REGEX.negations(text), 0)
         self.assertEqual(changed_markers(run("誰とも関わらずに作業します。", "皆と関わって作業します。")).get("negation"), (1, 0))
+
+    def test_verb_negations_spelled_like_adverbs_are_still_counted(self):
+        # 「残らず」「絶えず」は動詞の打ち消しにもなる。「に・と・も」か句読点が続く形は、これまでどおり数える。
+        for text in ("ログが残らず、追跡に困ります。", "設定が残らずに終わります。", "履歴がのこらず、追跡に困ります。",
+                     "問い合わせが絶えず、件数を記録します。", "通信が途絶えずに続きます。", "影響をあたえずに実行します。"):
+            with self.subTest(text=text):
+                self.assertEqual(REGEX.negations(text), 1)
+        for before, after in (("ログが残らず、追跡に困ります。", "ログが残り、追跡に使えます。"),
+                              ("通信が途絶えずに続きます。", "通信が途絶えて続きます。")):
+            with self.subTest(before=before, after=after):
+                self.assertEqual(changed_markers(run(before, after)).get("negation"), (1, 0))
+        # 限界: 副詞でも、読点が続く形は数える(これまでと同じ)。漢字などが続く形では、副詞として除く。
+        for text, expected in (("一つ残らず、回収します。", 1), ("絶えず、監視します。", 1), ("一つ残らず回収します。", 0),
+                               ("絶えず監視します。", 0), ("通信が途絶えず継続します。", 0)):
+            with self.subTest(text=text):
+                self.assertEqual(REGEX.negations(text), expected)
 
     def test_spelling_changes_do_not_change_the_negation_count(self):
         for before, after in (("かならず保存する。", "必ず保存する。"), ("大型にもかかわらず静かです。", "大型なのに静かです。"),

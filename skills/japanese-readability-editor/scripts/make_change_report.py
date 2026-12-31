@@ -42,7 +42,7 @@ SCHEMA_VERSION = 1
 KIND = "jre-change-report"
 MODES = ("A", "B", "C", "D", "unknown")
 ORIGINS = ("model_output", "artificial", "unknown")
-MODALITY_MARKERS = ("conjecture", "ability", "obligation", "request", "invitation", "emphasis", "limit", "residual")
+MODALITY_MARKERS = ("conjecture", "ability", "obligation", "request", "invitation", "emphasis", "limit", "effort", "residual")
 # 検査の名前。メンテナー側の集計も、この表を正本として読む。
 CHECKS: Dict[str, str] = {
     "numbers": "数値・単位が消えた、または増えた",
