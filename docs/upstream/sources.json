@@ -19,10 +19,10 @@
         ]
       },
       "reviewed": {
-        "ref": "v3.4.1",
-        "sha": "3979c750b5e1fe9892bd47bb354f0fb51d534ff2",
-        "at": "2026-11-25T08:20:22Z",
-        "review": "docs/upstream/reviews/yomiyasu-v3.4.1.md"
+        "ref": "v3.6.1",
+        "sha": "c39bffbcac7461f8d93c4f7c0c379d691ad947bc",
+        "at": "2026-12-24T09:04:09Z",
+        "review": "docs/upstream/reviews/yomiyasu-v3.6.1.md"
       },
       "adopted": [
         "書き換えで保つものとしての比重・言い切りの強さ・文の働き",
@@ -33,7 +33,8 @@
         "内容のない定型の結び",
         "依頼で指定された見出しの形とまとめの節の保持(v2.5.0、#132)",
         "推敲で追加した読点の構造上の理由の照合(v2.5.0、#132)",
-        "保証・約束の範囲と、入れ子の述語ごとの主体・相手の手動照合(v3.3.0、#214)"
+        "保証・約束の範囲と、入れ子の述語ごとの主体・相手の手動照合(v3.3.0、#214)",
+        "Markdown の入れ子の境界と、数値の対応の比較(v3.5.1、#242)"
       ],
       "not_adopted": [
         {
@@ -59,6 +60,18 @@
         {
           "item": "Python 3.9 向けの対応(v3.0.0)",
           "reason": "こちらは Python 3.10 以上が前提"
+        },
+        {
+          "item": "漢字の宛名の照合(v3.5.0)",
+          "reason": "固有名詞は手順で照合する。誤りの実例が出たら再検討"
+        },
+        {
+          "item": "直訳語の型4「枝」の指摘(v3.6.0)",
+          "reason": "語の一覧の検査がない。実文書の例が出たら評価する"
+        },
+        {
+          "item": "漢字に続く負号の読み方の変更(v3.5.0)",
+          "reason": "v0.25.2 で決めた限界。漢字・カタカナに続く「-」は負号と読まない"
         }
       ],
       "repo": "nanaism/yomiyasu"
@@ -151,10 +164,10 @@
         ]
       },
       "reviewed": {
-        "ref": "a32f244",
-        "sha": "a32f24407364c74c812b43c15926d638bee1e072",
-        "at": "2026-11-19T18:53:14Z",
-        "review": "docs/upstream/reviews/humanizer-a32f244.md"
+        "ref": "4440bf2",
+        "sha": "4440bf266fc1958ed52729e830c0c9139f6dbfc3",
+        "at": "2026-12-30T14:41:50Z",
+        "review": "docs/upstream/reviews/humanizer-4440bf2.md"
       },
       "adopted": [
         "語の数より、文章の中での働きを見る点(不要な対比、反復する結び、誇張、装飾の類型化)",
@@ -164,6 +177,14 @@
         {
           "item": "声に応じた反応の追加を認める部分、ダッシュの一律制限、個別の変換例",
           "reason": "意味保持の方針にそのまま移せない。英語向けの実装"
+        },
+        {
+          "item": "資料にないが知っている事実を足す手順(v4.0.0、#198)",
+          "reason": "原文にない情報を足さない方針と衝突する"
+        },
+        {
+          "item": "「試みと結果」などの区別の明記(v5.x)",
+          "reason": "失敗例が出るか、評価入力で弱点を確認してから決める"
         }
       ],
       "repo": "blader/humanizer"
@@ -247,18 +268,32 @@
         ]
       },
       "reviewed": {
-        "ref": "929d6a5",
-        "sha": "929d6a598de2d9ca9ae30bf85051b78a31d0a81b",
-        "at": "2026-11-25T12:41:43Z",
-        "review": "docs/upstream/reviews/story-skills-929d6a5.md"
+        "ref": "f2afa9a",
+        "sha": "f2afa9ad560096634831d56f9bedbab21bc65b02",
+        "at": "2026-12-27T13:39:09Z",
+        "review": "docs/upstream/reviews/story-skills-f2afa9a.md"
       },
       "adopted": [
-        "chapter-writing・voice-style・revision-continuity・line-editing の責務分離。設定・文体・整合性を区別する考え方"
+        "chapter-writing・voice-style・revision-continuity・line-editing の責務分離。設定・文体・整合性を区別する考え方",
+        "設定変更の影響先と、双方の本文の根拠を確かめる手順(v0.27.0、#239。精度改善は主張しない)",
+        "移動時間の矛盾の評価入力(v0.29.0 より後、#248。モデルでの実行は未実施)"
       ],
       "not_adopted": [
         {
           "item": "24技能・CLI・出版・定期執筆・整合性コンパイラ",
           "reason": "取り込まない"
+        },
+        {
+          "item": "SKILL.md の短縮とタスク別プロンプト(v0.28.0・v0.29.0)",
+          "reason": "#83 で軽量化済み。小説モードは参照範囲を依頼ごとに絞る"
+        },
+        {
+          "item": "与えられた事実と許された創作を分けて照合する手順(v0.28.0)",
+          "reason": "draft は未指定の細部を補える。失敗例か評価入力で確認してから決める"
+        },
+        {
+          "item": "原稿の隠れた文字(HTML コメントなど)を知らせる手順(v0.28.0)",
+          "reason": "当面見送る"
         }
       ],
       "repo": "danjdewhurst/story-skills"
