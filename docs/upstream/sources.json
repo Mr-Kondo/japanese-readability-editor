@@ -439,6 +439,8 @@
       "watch": {
         "enabled": true,
         "paths": [
+          "nihongo/**",
+          "LICENSE",
           "CHANGELOG.md"
         ]
       },
@@ -448,7 +450,7 @@
         "at": "2026-12-30T11:51:11Z",
         "review": null
       },
-      "adopted": [],
+      "adopted": ["登録時点で採用した項目はない。監視と比較のために登録した。"],
       "not_adopted": [],
       "repo": "AnIT012/nihongo"
     }
