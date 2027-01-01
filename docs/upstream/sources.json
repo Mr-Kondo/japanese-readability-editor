@@ -427,6 +427,32 @@
       ],
       "not_adopted": [],
       "repo": "NousResearch/hermes-agent"
+    },
+    {
+      "id": "nihongo",
+      "kind": "repo",
+      "role": "reference",
+      "license": {
+        "spdx": "MIT",
+        "checked": "2027-01-01"
+      },
+      "watch": {
+        "enabled": true,
+        "paths": [
+          "nihongo/**",
+          "LICENSE",
+          "CHANGELOG.md"
+        ]
+      },
+      "reviewed": {
+        "ref": "d9b377c",
+        "sha": "d9b377c28120dbdb6d36e08c3469372b8242d221",
+        "at": "2026-12-30T11:51:11Z",
+        "review": null
+      },
+      "adopted": ["登録時点で採用した項目はない。監視と比較のために登録した。"],
+      "not_adopted": [],
+      "repo": "AnIT012/nihongo"
     }
   ]
 }
