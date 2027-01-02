@@ -15,3 +15,4 @@
 | 011  | [list-indented-code](011-list-indented-code.md)                         | リスト内の字下げコードと小説の移動時刻ケースの実装と配布 |
 | 012  | [change-report-opt-in](012-change-report-opt-in.md)                     | E004 の修正と配布、監査、Windows での更新確認            |
 | 013  | [upstream-intake-20261231](013-upstream-intake-20261231.md)             | 上流由来の5件の取り込みと配布(0.28.0)                    |
+| 014  | [jdocqa-fiscal-year](014-jdocqa-fiscal-year.md)                         | JDocQA の年度表記を使った照合の改善                      |

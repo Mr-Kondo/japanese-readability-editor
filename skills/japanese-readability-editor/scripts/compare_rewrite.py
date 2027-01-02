@@ -81,7 +81,7 @@ NUMBER_RE = re.compile(
     r"|(?:ナノ|マイクロ|ミリ)秒"  # 「ミリ」だけで切れないよう、秒を伴う形を先に試す
     rf"|(?:(?:{_SI_PREFIX})(?:{_KATAKANA_UNIT})?|{_KATAKANA_UNIT}|{_CURRENCY_UNIT}|パーセント)(?![ァ-ヴー])"
     rf"|[{_COUNTER_VARIANT}][所月]"
-    r"|時間|[秒分時日週月年件回倍個字行円人台本度点枚つ割歳]))?"
+    r"|時間|年度|[秒分時日週月年件回倍個字行円人台本度点枚つ割歳]))?"
 )
 COUNTER_VARIANT_RE = re.compile(rf"[{_COUNTER_VARIANT}]([所月])$")
 ASCII_TERM_RE = re.compile(r"[A-Za-z][A-Za-z0-9_.+#/-]*[A-Za-z0-9+#]|[A-Za-z]{2,}")
@@ -458,7 +458,12 @@ def unwrap_number_emphasis(number_line: str, url_re: re.Pattern, url_pattern: st
                          re.sub(r"[*_~]", "", normalized_body) +
                          re.sub(r"[*_~]", "", following)[:4])
         has_url = re.search(url_pattern, body, measure.URL_RE.flags)
-        if not (has_url or re.search(r"(?:午前|午後)\d+時(?!間)|\d+時間", clock_context) or (
+        # shortcut: 単一の * は残す。年度の途中の斜体を扱うときは乗算と区別する。
+        fiscal_year_split = match.group("marker") != "*" and (
+            (re.search(r"\d\s?年$", normalized_body) and following.startswith("度")) or
+            (re.search(r"\d\s?年$", preceding) and normalized_body.startswith("度"))
+        )
+        if not (has_url or fiscal_year_split or re.search(r"(?:午前|午後)\d+時(?!間)|\d+時間", clock_context) or (
             preceding.endswith(("-", "−", "▲", "△")) and
             NUMBER_RE.match(preceding + re.sub(r"[*_~]", "", normalized_body), len(preceding) - 1)
         ) or (
