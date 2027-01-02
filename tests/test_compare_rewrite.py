@@ -216,6 +216,28 @@ class NumberUnitTest(unittest.TestCase):
         self.assertEqual(texts(result["numbers"]["missing"]), ["3時間"])
         self.assertEqual(texts(result["numbers"]["added"]), ["3時"])
 
+    def test_fiscal_year_and_calendar_year_are_distinct(self):
+        for before, after in (("2025年度", "2025年"), ("2025年", "2025年度")):
+            with self.subTest(before=before, after=after):
+                result = run(f"対象は{before}からです。", f"対象は{after}からです。")
+                self.assertEqual(texts(result["numbers"]["missing"]), [before])
+                self.assertEqual(texts(result["numbers"]["added"]), [after])
+                self.assertEqual(texts(result["bounds"]["missing"]), [before + "から"])
+                self.assertEqual(texts(result["bounds"]["added"]), [after + "から"])
+        swapped = run("A班は2025年度、B班は2025年。", "A班は2025年、B班は2025年度。")
+        self.assertEqual(assignments(swapped), {
+            "missing": [{"line": 1, "text": "A班: 2025年度"}, {"line": 1, "text": "B班: 2025年"}],
+            "added": [{"line": 1, "text": "A班: 2025年"}, {"line": 1, "text": "B班: 2025年度"}],
+        })
+
+    def test_fiscal_year_spelling_and_emphasis_keep_the_value(self):
+        for variant in ("２０２５年度", "**2025年度**", "**2025年**度", "2025年**度**"):
+            with self.subTest(variant=variant):
+                result = run("対象は2025年度からです。", f"対象は{variant}からです。")
+                for kind in ("numbers", "bounds", "assignments"):
+                    self.assertEqual(result[kind], {"missing": [], "added": []})
+        self.assertEqual(numbers("1年*度数*2\n"), ["1年", "2"])
+
     def test_the_kan_of_a_duration_is_not_part_of_the_unit(self):
         self.assertEqual(numbers("30秒間待つ。5分間待つ。\n"), ["30秒", "5分"])
         self.assertEqual(run("30秒間待つ。\n", "30秒待つ。\n")["numbers"], {"missing": [], "added": []})
